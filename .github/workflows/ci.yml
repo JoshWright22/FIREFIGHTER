@@ -89,6 +89,7 @@ jobs:
           $startup = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup, [Environment+SpecialFolderOption]::Create)
           $link = Join-Path $startup 'firefighter.lnk'
           $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null } # fresh runner images have no Run key
           New-ItemProperty -LiteralPath $runKey -Name 'firefighter' -Value 'legacy entry' -Force | Out-Null
           ./scripts/install.ps1
           $env:Path = "$env:LOCALAPPDATA\Programs\firefighter;$env:Path"
