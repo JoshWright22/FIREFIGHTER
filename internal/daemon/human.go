@@ -214,7 +214,7 @@ func (d *Daemon) enforceCPU() {
 
 // heldForHuman: the human's state would hold this job anyway (a game holds the GPU or the network).
 func (d *Daemon) heldForHuman(j *job) bool {
-	return (j.GPU && d.gpuHeld()) || (j.Net && d.user == "game" && d.cfg.Network.PauseInGame)
+	return (j.GPU && d.gpuHeld()) || (j.Net && !j.netDone && d.user == "game" && d.cfg.Network.PauseInGame)
 }
 
 // cpuWhy says when a job waits for CPUs ("" otherwise): its past runs keep NeedCPU CPUs busy, and

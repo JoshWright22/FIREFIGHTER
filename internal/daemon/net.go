@@ -17,7 +17,7 @@ func (d *Daemon) networkHold() (why string, humanOnly bool) {
 	c := d.cfg.Network
 	n := 0
 	for _, j := range d.jobs {
-		if j.Net && (j.State == "running" || j.State == "granted") {
+		if d.holdsNet(j) {
 			n++
 		}
 	}
@@ -32,4 +32,41 @@ func (d *Daemon) networkHold() (why string, humanOnly bool) {
 		return fmt.Sprintf("network: the human is using %.0f of ~%.0f Mbps", d.netHuman, d.netCap), true
 	}
 	return "", false
+}
+
+// netQuietAfter: a network job whose traffic stayed under netQuietMbps this long is past its
+// downloads (the rest of its run is compute) and gives the network turn back.
+const netQuietAfter = 3 * time.Minute
+
+// holdsNet says whether a job holds the network turn: a network job granted or running, and
+// downloading. A suspended or paused one doesn't (12/17: a --net job suspended for a game held the
+// turn for over an hour while six downloads waited), nor one whose downloads are done.
+func (d *Daemon) holdsNet(j *job) bool {
+	if !j.Net || (j.State != "running" && j.State != "granted") {
+		return false
+	}
+	return j.State == "granted" || (j.suspended.IsZero() && j.pausedAt.IsZero() && !j.netDone)
+}
+
+// netQuietMbps: a network job's traffic below this (beyond the human's) is no download.
+func (d *Daemon) netQuietMbps() float64 { return max(1, 0.02*d.netCap) }
+
+// observeNetDone marks a running network job done downloading once its traffic stayed quiet for
+// netQuietAfter (rate: the link's traffic beyond the human's, Mbps).
+func (d *Daemon) observeNetDone(j *job, rate float64, now time.Time) {
+	if j.netDone {
+		return
+	}
+	if rate >= d.netQuietMbps() {
+		j.netQuietAt = time.Time{}
+		return
+	}
+	if j.netQuietAt.IsZero() {
+		j.netQuietAt = now
+		return
+	}
+	if now.Sub(j.netQuietAt) >= netQuietAfter {
+		j.netDone = true
+		logf("%s: no download for %s: its network turn goes to the next download", j.Name, netQuietAfter)
+	}
 }

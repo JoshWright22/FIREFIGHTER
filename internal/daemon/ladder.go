@@ -91,7 +91,7 @@ func (d *Daemon) ladder(now time.Time) {
 		if (!j.GPU && !j.Net) || !j.killedAt.IsZero() || j.held != "" {
 			continue // a job held for RAM or disk is the pressure rules' until they let it go
 		}
-		hold := (j.GPU && gpuHold) || (j.Net && netHold)
+		hold := (j.GPU && gpuHold) || (j.Net && !j.netDone && netHold) // past its downloads: compute, left alone
 		acked := exists(PausedFile(j.ID))
 		switch {
 		case hold && j.pausedAt.IsZero() && j.checkpoint.IsZero() && j.Net && !j.GPU:

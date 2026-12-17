@@ -115,10 +115,10 @@ func (d *Daemon) finish(id string, exit int, outcome, log string) {
 	} else {
 		delete(d.backoff, id)
 	}
-	if j.Net && j.State == "running" {
+	if d.holdsNet(j) {
 		last := true
 		for _, o := range d.jobs {
-			last = last && (o == j || !o.Net || o.State != "running")
+			last = last && (o == j || !d.holdsNet(o))
 		}
 		if last {
 			d.netQuietFrom, d.netWasBusy = now, false // measure the human before the next download, starting now

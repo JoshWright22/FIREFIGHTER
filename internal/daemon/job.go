@@ -70,7 +70,9 @@ type job struct {
 	// time its CPU-seconds, GPU-percent-seconds and (network jobs) megabit-seconds.
 	workSec, cpuSec, gpuSec float64
 	netSum, netSec          float64
-	written0                float64 // GB already written when first measured
+	netQuietAt              time.Time // since when its traffic has been under netQuietMbps
+	netDone                 bool      // past its downloads: it no longer holds the network turn
+	written0                float64   // GB already written when first measured
 	measured                bool
 	oom                     bool // stopped for lack of RAM: its need is above the peak it reached
 	vramOOM                 bool // it failed on its own with the GPU out of memory: its VRAM need is above what it reached
