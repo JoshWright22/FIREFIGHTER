@@ -58,7 +58,7 @@ func TestNetworkTurnHasACap(t *testing.T) {
 	if j.netDone {
 		t.Fatal("under the cap: still its turn")
 	}
-	j.workSec = netTurnMax.Seconds()
+	j.workSec, j.workBefore = 60, netTurnMax.Seconds()-60 // most of it under the guard before a restart
 	d.observeNetDone(j, 80, now.Add(time.Second))
 	if !j.netDone {
 		t.Fatal("past netTurnMax of work the turn is given back, busy link or not")

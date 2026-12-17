@@ -62,7 +62,7 @@ func (d *Daemon) observeNetDone(j *job, rate float64, now time.Time) {
 	if j.netDone {
 		return
 	}
-	if j.workSec >= netTurnMax.Seconds() {
+	if j.workBefore+j.workSec >= netTurnMax.Seconds() {
 		j.netDone = true
 		logf("%s: held the network turn for %s: the next download may start beside it", j.Name, netTurnMax)
 		return

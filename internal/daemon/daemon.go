@@ -228,7 +228,7 @@ func (d *Daemon) openJobs(now time.Time) map[string]OpenJob {
 	}
 	for id, j := range d.jobs {
 		if j.State == "running" && !j.adopted && j.ClientPID > 1 {
-			open[id] = OpenJob{Client: j.ClientPID, ClientAt: j.clientAt, Seen: now}
+			open[id] = OpenJob{Client: j.ClientPID, ClientAt: j.clientAt, Seen: now, WorkSec: j.workBefore + j.workSec, NetDone: j.netDone}
 		}
 	}
 	return open

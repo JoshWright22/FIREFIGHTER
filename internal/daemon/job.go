@@ -72,6 +72,7 @@ type job struct {
 	netSum, netSec          float64
 	netQuietAt              time.Time // since when its traffic has been under netQuietMbps
 	netDone                 bool      // past its downloads: it no longer holds the network turn
+	workBefore              float64   // working seconds under the guards before a restart (for the network turn's cap only)
 	written0                float64   // GB already written when first measured
 	measured                bool
 	oom                     bool // stopped for lack of RAM: its need is above the peak it reached

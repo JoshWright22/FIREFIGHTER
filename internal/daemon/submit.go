@@ -163,9 +163,10 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	// Running and not adopted: a re-registration after a daemon restart. Only a job the previous
 	// daemon granted to this same client counts; anything else is outside work brought in.
 	reclaim := false
+	var prev OpenJob
 	if req.Running && !req.Adopt {
 		if o, ok := d.prevOpen[t.ID]; ok && o.Client == caller && (o.ClientAt == 0 || o.ClientAt == clientAt) {
-			reclaim = true
+			reclaim, prev = true, o
 			delete(d.prevOpen, t.ID)
 		}
 	}
@@ -256,6 +257,10 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	j.ownerAgent, j.ownerCreated = owner, ownerAt
 	j.clientAt = clientAt
 	j.human = human
+	if reclaim {
+		// A restart doesn't hand a job a fresh network turn (12/17: one past its downloads held it again).
+		j.workBefore, j.netDone = prev.WorkSec, prev.NetDone
+	}
 	if req.Running && !reclaim {
 		// Work started outside the queue and brought in: priced and placed like any adopted
 		// process (1.5x, spot, preempted first), so start-then-adopt never beats queueing.
