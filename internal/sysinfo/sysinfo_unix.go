@@ -77,6 +77,9 @@ func Detach(cmd *exec.Cmd, _ bool) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
+// SpawnHidden: a new session, like Detach (there are no console windows to hide).
+func SpawnHidden(cmd *exec.Cmd, _ bool) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+
 func ExeName(n string) string { return n }
 
 // Elevated says whether this process runs as root.

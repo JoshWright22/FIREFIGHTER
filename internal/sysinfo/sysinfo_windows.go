@@ -549,6 +549,17 @@ func Detach(cmd *exec.Cmd, breakaway bool) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
 }
 
+// SpawnHidden starts a detached runner from the guard: its own process group, out of the guard's
+// job object when allowed, and a console no one sees (CREATE_NO_WINDOW, not DETACHED_PROCESS: the
+// console programs a job starts share that hidden console instead of each opening a window).
+func SpawnHidden(cmd *exec.Cmd, breakaway bool) {
+	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP | 0x08000000) // CREATE_NO_WINDOW
+	if breakaway {
+		flags |= 0x01000000 // CREATE_BREAKAWAY_FROM_JOB
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
+}
+
 func ExeName(n string) string {
 	if filepath.Ext(n) == "" {
 		return n + ".exe"

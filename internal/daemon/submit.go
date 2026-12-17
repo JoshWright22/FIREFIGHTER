@@ -63,6 +63,11 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "id must be 8 lowercase hex characters")
 		return
 	}
+	ownerAt := sysinfo.Created(owner)
+	if s, ok := d.spawnedOwner(t.ID, caller); ok {
+		// A runner the guard started for an agent (FIREFIGHTER#1): the job is that agent's.
+		owner, human, ownerAt = s.owner, s.human, s.ownerAt
+	}
 	if t.Minutes < 0 || math.IsNaN(t.Minutes) {
 		t.Minutes = 0
 	}
@@ -248,7 +253,7 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 		t.State, t.Started = "running", now
 	}
 	j := newJob(&t)
-	j.ownerAgent, j.ownerCreated = owner, sysinfo.Created(owner)
+	j.ownerAgent, j.ownerCreated = owner, ownerAt
 	j.clientAt = clientAt
 	j.human = human
 	if req.Running && !reclaim {

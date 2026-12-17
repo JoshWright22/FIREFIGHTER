@@ -116,6 +116,7 @@ func (d *Daemon) routes() http.Handler {
 		reply(w, d.status())
 	})
 	mux.HandleFunc("POST /v1/tickets", d.create)
+	mux.HandleFunc("POST /v1/spawn", d.spawn)
 	mux.HandleFunc("GET /v1/quote", d.quoteHandler)
 	mux.HandleFunc("GET /v1/tickets/{id}", d.get)
 	mux.HandleFunc("POST /v1/tickets/{id}/{verb}", d.act)

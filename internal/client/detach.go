@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/JoshWright22/firefighter/internal/config"
 	"github.com/JoshWright22/firefighter/internal/daemon"
@@ -36,6 +37,16 @@ func DetachedID(id string, runArgs []string, cwd string) (string, string, error)
 		return "", "", err
 	}
 	defer f.Close()
+	if c, err := Connect(); err == nil {
+		// The guard starts it (Windows: outside the agent's job object, so it outlives the agent's
+		// session, and with no window). A guard that can't (older, or not Windows) says so: start it here.
+		var out struct{ Log string }
+		if err := c.do("POST", "/v1/spawn", daemon.SpawnRequest{ID: id, Args: runArgs, Cwd: cwd, Env: os.Environ()}, &out); err == nil {
+			return id, log, nil
+		} else if strings.Contains(err.Error(), "already") {
+			return "", "", err
+		}
+	}
 	args := append([]string{"run", "--id", id, "--log", log}, runArgs...)
 	for _, breakaway := range []bool{true, false} {
 		cmd := exec.Command(exe, args...)
