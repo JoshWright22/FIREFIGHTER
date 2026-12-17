@@ -38,6 +38,11 @@ func (d *Daemon) networkHold() (why string, humanOnly bool) {
 // downloads (the rest of its run is compute) and gives the network turn back.
 const netQuietAfter = 3 * time.Minute
 
+// netTurnMax: the longest a network job keeps the turn (working time). Traffic can't be told apart
+// per process: with the human streaming or gaming, the link never looks quiet, and a job past its
+// downloads held the turn all afternoon (12/17). After this, the next download may start beside it.
+const netTurnMax = 20 * time.Minute
+
 // holdsNet says whether a job holds the network turn: a network job granted or running, and
 // downloading. A suspended or paused one doesn't (12/17: a --net job suspended for a game held the
 // turn for over an hour while six downloads waited), nor one whose downloads are done.
@@ -55,6 +60,11 @@ func (d *Daemon) netQuietMbps() float64 { return max(1, 0.02*d.netCap) }
 // netQuietAfter (rate: the link's traffic beyond the human's, Mbps).
 func (d *Daemon) observeNetDone(j *job, rate float64, now time.Time) {
 	if j.netDone {
+		return
+	}
+	if j.workSec >= netTurnMax.Seconds() {
+		j.netDone = true
+		logf("%s: held the network turn for %s: the next download may start beside it", j.Name, netTurnMax)
 		return
 	}
 	if rate >= d.netQuietMbps() {

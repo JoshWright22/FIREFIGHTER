@@ -181,10 +181,12 @@ func (d *Daemon) applyMeasurements(meas map[string]measured, now time.Time, dt t
 		j.workSec += dt.Seconds()
 		j.cpuSec += j.cpuNow * dt.Seconds()
 		j.gpuSec += j.gpuUtil * dt.Seconds()
-		if j.Net && d.netCap > 0 {
+		if j.Net {
 			rate := math.Max(0, d.snap.NetMbps-d.netHuman) // the link's traffic beyond the human's
-			j.netSum += rate * dt.Seconds()
-			j.netSec += dt.Seconds()
+			if d.netCap > 0 {
+				j.netSum += rate * dt.Seconds()
+				j.netSec += dt.Seconds()
+			}
 			d.observeNetDone(j, rate, now)
 		}
 		a := d.account(j.Project, now)

@@ -47,6 +47,24 @@ func TestNetworkTurnOnlyHeldWhileDownloading(t *testing.T) {
 	}
 }
 
+func TestNetworkTurnHasACap(t *testing.T) {
+	d := testDaemon(t)
+	d.netCap = 100
+	now := time.Now()
+	j := d.addRunning("busy link", 1, now)
+	j.Net = true
+	j.workSec = netTurnMax.Seconds() - 1
+	d.observeNetDone(j, 80, now) // the human's stream looks like the job's traffic
+	if j.netDone {
+		t.Fatal("under the cap: still its turn")
+	}
+	j.workSec = netTurnMax.Seconds()
+	d.observeNetDone(j, 80, now.Add(time.Second))
+	if !j.netDone {
+		t.Fatal("past netTurnMax of work the turn is given back, busy link or not")
+	}
+}
+
 func TestNetworkTurnQuietResetsOnTraffic(t *testing.T) {
 	d := testDaemon(t)
 	d.netCap = 100
