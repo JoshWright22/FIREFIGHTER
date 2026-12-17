@@ -148,3 +148,58 @@ func volume(abs string) string {
 	}
 	return strings.ToUpper(filepath.VolumeName(abs)) + `\`
 }
+
+// VMCPUSeconds is the CPU time (user + kernel, seconds) the WSL2 / Hyper-V VM worker processes have
+// used: the work running inside the VM, which no Windows process tree shows.
+func VMCPUSeconds() float64 {
+	size := uint32(1 << 20)
+	for try := 0; try < 4; try++ {
+		buf := make([]byte, size)
+		var need uint32
+		err := windows.NtQuerySystemInformation(windows.SystemProcessInformation, unsafe.Pointer(&buf[0]), size, &need)
+		if err != nil {
+			if need <= size {
+				return 0
+			}
+			size = need + 1<<16
+			continue
+		}
+		var total int64
+		for off := uint32(0); int(off)+int(unsafe.Sizeof(windows.SYSTEM_PROCESS_INFORMATION{})) <= len(buf); {
+			p := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
+			if strings.HasPrefix(strings.ToLower(p.ImageName.String()), "vmmem") {
+				total += p.UserTime + p.KernelTime
+			}
+			if p.NextEntryOffset == 0 {
+				break
+			}
+			off += p.NextEntryOffset
+		}
+		return float64(total) / 1e7 // 100 ns units
+	}
+	return 0
+}
+
+// WSLJob stops, continues, kills or pins the Linux processes of job id in every running WSL
+// distro (Docker Desktop's own excepted: containers are handled through docker). It takes about a
+// second per distro: call it from a background worker, never under the daemon's lock.
+func WSLJob(id string, action WSLAction, cpus int) error {
+	script, err := wslJobScript(id, action, cpus)
+	if err != nil {
+		return err
+	}
+	out, err := wsl(5*time.Second, "--list", "--running", "--quiet")
+	if err != nil {
+		return err
+	}
+	var last error
+	for _, d := range strings.Fields(out) {
+		if strings.HasPrefix(d, "docker-desktop") {
+			continue
+		}
+		if _, err := wsl(20*time.Second, "-d", d, "-u", "root", "-e", "sh", "-c", script); err != nil {
+			last = err
+		}
+	}
+	return last
+}

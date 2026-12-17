@@ -14,10 +14,14 @@ import (
 
 type measured struct {
 	members   map[int]int64
-	cpuSec    map[int]float64 // per member
+	cpuSec    map[int]float64 // per member (key vmCPUKey: its share of the WSL VM's CPU)
 	ramGB     float64
 	writtenGB float64
+	wsl       bool // it runs wsl.exe: part of its work is inside the WSL VM
 }
+
+// vmCPUKey is the pseudo member that carries a WSL job's share of the VM's CPU time.
+const vmCPUKey = -1
 
 // ---- measuring ---------------------------------------------------------------------------------
 
@@ -56,6 +60,10 @@ func (d *Daemon) applyMeasurements(meas map[string]measured, now time.Time, dt t
 			}
 		}
 		j.pids = m.members
+		if m.wsl && !j.wsl {
+			logf("%s: runs work inside WSL: the VM's CPU counts as this job's, and pauses and stops reach its Linux processes", j.Name)
+		}
+		j.wsl = j.wsl || m.wsl
 		// CPU per member: one that exits takes only its own share with it, so the job's use (and
 		// with it what counts as the human's) doesn't jump when a worker ends.
 		if j.cpuByPID != nil && dt > 0 {
@@ -310,6 +318,60 @@ func (d *Daemon) applyMeasurements(meas map[string]measured, now time.Time, dt t
 	for n, u := range d.foreign {
 		if _, ok := d.outSince[n]; !ok && u >= c.Reserve.ForeignGPUPct {
 			d.outSince[n] = time.Now()
+		}
+	}
+}
+
+// runsWSL says whether any of a job's processes is WSL's client (wsl.exe, wslhost.exe): the job
+// starts work inside the WSL VM.
+func runsWSL(pids []int) bool {
+	for _, p := range pids {
+		switch strings.ToLower(sysinfo.Name(p)) {
+		case "wsl.exe", "wslhost.exe", "wsl", "wslhost":
+			return true
+		}
+	}
+	return false
+}
+
+// wslCmd is one action on a job's Linux processes, run in order by the WSL worker.
+type wslCmd struct {
+	id     string
+	action sysinfo.WSLAction
+	cpus   int
+}
+
+// wslDo queues an action on a WSL job's Linux processes (wsl.exe takes about a second: never under
+// the lock, and in order, so a late stop can't follow its continue).
+func (d *Daemon) wslDo(j *job, action sysinfo.WSLAction, cpus int) {
+	if !j.wsl || d.wslQ == nil {
+		return
+	}
+	select {
+	case d.wslQ <- wslCmd{j.ID, action, cpus}:
+	default:
+		logf("WSL queue full; dropped %s for %s", action, j.Name)
+	}
+}
+
+// shareVMCPU gives the jobs that run wsl.exe the WSL VM's CPU time, split evenly (read only when
+// one does: vmSeconds walks the process table), and marks the VM governed so the human's CPU
+// leaves it out.
+func shareVMCPU(meas map[string]measured, vmSeconds func() float64, governed map[int]bool) {
+	n := 0
+	for _, m := range meas {
+		if m.wsl {
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	governed[vmCPUKey] = true
+	share := vmSeconds() / float64(n)
+	for _, m := range meas {
+		if m.wsl {
+			m.cpuSec[vmCPUKey] = share
 		}
 	}
 }

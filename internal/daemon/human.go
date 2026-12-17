@@ -195,6 +195,12 @@ func (d *Daemon) enforceCPU() {
 				j.applied[p] = key
 			}
 		}
+		if wslAllow := wslCPUs(allow, j.CPUs); j.wsl && j.applied[-2] != fmt.Sprint(wslAllow) {
+			// Inside WSL its threads run on the VM's CPUs: held to as many as the job may use (and
+			// no more than it declared).
+			j.applied[-2] = fmt.Sprint(wslAllow)
+			d.wslDo(j, sysinfo.WSLPin, wslAllow)
+		}
 		if j.container != "" && j.applied[-1] != key {
 			j.applied[-1] = key
 			if runtime.GOOS == "linux" {
@@ -223,4 +229,13 @@ func (d *Daemon) cpuWhy(j *job) string {
 		return ""
 	}
 	return fmt.Sprintf("usually keeps %.1f CPUs busy; jobs already running use %.1f of the %.0f outside the human's reserve", j.NeedCPU, used, d.cpuRoom()/1.25)
+}
+
+// wslCPUs is how many of the WSL VM's CPUs a job's Linux processes may use: what's outside the
+// human's reserve, and no more than it declared (--cpus).
+func wslCPUs(allow, declared int) int {
+	if declared > 0 && declared < allow {
+		return declared
+	}
+	return allow
 }

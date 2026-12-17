@@ -91,6 +91,7 @@ var baseTools = []tool{
 		"gpu":        boo("Needs the GPU"),
 		"vram_gb":    num("Peak VRAM GB, if known"),
 		"ram_gb":     num("Peak RAM GB, if known"),
+		"cpus":       num("CPU threads it may use (caps OpenMP/MKL/BLAS/JAX/torch pools, also inside WSL)"),
 		"urgent":     boo("Only when the human waits on the result; 2x price"),
 		"spot":       boo("Leftover time only; 1/3 price, paused first"),
 		"net":        boo("Network-heavy (downloads, uploads); known installers and downloads are detected"),
@@ -315,6 +316,9 @@ func call(name string, a map[string]any) (string, any, error) {
 			if v := f(a, k); v > 0 {
 				args = append(args, "--"+strings.TrimSuffix(k, "_gb"), fmt.Sprint(v))
 			}
+		}
+		if v := int(f(a, "cpus")); v > 0 {
+			args = append(args, "--cpus", fmt.Sprint(v))
 		}
 		if v := s(a, "name"); v != "" {
 			args = append(args, "--name", v)

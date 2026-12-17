@@ -27,9 +27,10 @@ type Ticket struct {
 	Command   string    `json:"command"`
 	CmdHash   string    `json:"cmd_hash"`
 	GPU       bool      `json:"gpu"`
-	VRAMGB    float64   `json:"vram_gb"` // declared
-	RAMGB     float64   `json:"ram_gb"`  // declared
-	Minutes   float64   `json:"minutes"` // declared lease
+	VRAMGB    float64   `json:"vram_gb"`        // declared
+	RAMGB     float64   `json:"ram_gb"`         // declared
+	CPUs      int       `json:"cpus,omitempty"` // declared (--cpus): its threads are capped to this many
+	Minutes   float64   `json:"minutes"`        // declared lease
 	Bid       int       `json:"bid"`
 	Evict     string    `json:"evict"` // never | graceful | force
 	Spot      bool      `json:"spot"`

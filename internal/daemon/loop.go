@@ -107,8 +107,12 @@ func (d *Daemon) Run() {
 				governed[p] = true
 			}
 			cpu, ram, written := sysinfo.Usage(pids)
-			meas[r.id] = measured{m, cpu, ram, written}
+			meas[r.id] = measured{m, cpu, ram, written, runsWSL(pids)}
 		}
+		// Work a job started inside WSL runs in the VM's own process (vmmemWSL), outside every job's
+		// tree: its CPU went to the human's side (12/17: about 10 of 16 CPUs). The jobs that run
+		// wsl.exe share it.
+		shareVMCPU(meas, sysinfo.VMCPUSeconds, governed)
 		// The scans outside the lock read the whole process table and the OS's own tools: a panic in
 		// one must not take the guard down (CI 2026-11-22: the guard vanished mid-test on macOS
 		// with nothing in its log). It is logged with its stack, and the pass goes on without it.

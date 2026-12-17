@@ -19,7 +19,8 @@ type job struct {
 	human       bool           // the human created it: only the human (or --force) changes it
 	pids        map[int]int64  // member pid -> start time (pid + start time = one process, for good)
 	applied     map[int]string // pid -> cpu set applied
-	cpuNow      float64        // CPUs in use
+	cpuNow      float64        // CPUs in use (with its share of the WSL VM's, when it runs work there)
+	wsl         bool           // it runs wsl.exe: part of its work is inside the WSL VM
 	ramGB       float64
 	vramGB      float64
 	gpuUtil     float64

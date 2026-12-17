@@ -24,6 +24,7 @@ Agents queue their heavy jobs here; they take turns, and you always come first.
       --detach                   queue it and return a job id at once (then: firefighter wait <id>)
       --evict never|graceful|force   what may happen if the human needs resources back
       --spot                     leftovers only: cheapest, preempted first
+      --cpus N                   CPU threads it may use: caps OpenMP/MKL/BLAS/JAX/torch pools (WSL too)
   firefighter quote [--gpu] --minutes N [--vram GB] [--ram GB]
                                  the market: price now, start time and cost per bid, busy odds
   firefighter bid <id> <1-10>    change a waiting job's tier (5 normal, 10 urgent)

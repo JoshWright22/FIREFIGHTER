@@ -10,6 +10,7 @@ package daemon
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/JoshWright22/firefighter/internal/config"
@@ -50,6 +51,9 @@ func (d *Daemon) measureHumanCPU(now time.Time, cfg config.Config, governed map[
 	for _, p := range procs {
 		if governed[p.PID] {
 			continue // a job, or firefighter itself
+		}
+		if governed[vmCPUKey] && strings.HasPrefix(strings.ToLower(p.Name), "vmmem") {
+			continue // the WSL VM, while a job runs work in it: counted as that job's
 		}
 		m, seen := h.agent[p.PID]
 		if !seen || m.created != sysinfo.Created(p.PID) {

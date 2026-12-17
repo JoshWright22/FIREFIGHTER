@@ -21,6 +21,10 @@ func vmHost() float64                       { return 0 }
 func vmGuest() (name, info string, ok bool) { return "", "", false }
 func vmReclaim(string) error                { return errors.ErrUnsupported }
 
+// VMCPUSeconds and WSLJob: no WSL outside Windows.
+func VMCPUSeconds() float64               { return 0 }
+func WSLJob(string, WSLAction, int) error { return errors.ErrUnsupported }
+
 // volume is the mount point a path is on: the highest folder still on the same device.
 func volume(abs string) string {
 	dev := func(p string) (uint64, bool) {

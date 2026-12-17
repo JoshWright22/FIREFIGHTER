@@ -95,6 +95,7 @@ type Daemon struct {
 	gpuShortSince  time.Time            // since when readings show fewer
 	gpuDegraded    bool                 // this reading is partial: no GPU grants
 	dockerQ        chan []string        // docker CLI calls, run in order (a late pause must not follow its unpause)
+	wslQ           chan wslCmd          // actions on WSL jobs' Linux processes, run in order
 	graphics       map[string]float64   // non-job 3D-engine users -> % (games, video)
 	heavy3D        map[string]time.Time // app in front -> since when its 3D use has been heavy
 	others         []sysinfo.Container
@@ -181,6 +182,14 @@ func New(version string) *Daemon {
 		}
 	}
 	d.st.Frozen = map[int]int64{}
+	d.wslQ = make(chan wslCmd, 64)
+	go func() {
+		for c := range d.wslQ {
+			if err := sysinfo.WSLJob(c.id, c.action, c.cpus); err != nil {
+				logf("WSL %s for job %s: %v", c.action, c.id, err)
+			}
+		}
+	}()
 	d.dockerQ = make(chan []string, 64)
 	go func() {
 		for args := range d.dockerQ {

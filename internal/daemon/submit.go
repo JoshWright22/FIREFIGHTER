@@ -327,6 +327,9 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 	}
 	// What it can be throttled on is predicted from its past runs' means; unknown stays 0 (no claim).
 	t.NeedCPU, t.NeedDisk, t.NeedNet, t.PredGPU = usage.RateNeed(h.CPU, 0), 0, usage.RateNeed(h.Net, 0), usage.RateNeed(h.GPU, 0)
+	if t.CPUs > 0 {
+		t.NeedCPU = float64(t.CPUs) // declared: its thread pools are capped to it (firefighter run --cpus)
+	}
 	if h.Disk != nil && h.Disk.N >= usage.WarmRuns-1 {
 		t.NeedDisk = usage.PeakNeed(h.Disk, 0, 0)
 	}

@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -173,6 +174,8 @@ func turn(c *client.Client, t *policy.Ticket, argv []string, container string, q
 		"FIREFIGHTER_PAUSE_FILE="+daemon.PauseFile(t.ID),
 		"FIREFIGHTER_PAUSED_FILE="+daemon.PausedFile(t.ID),
 		"FIREFIGHTER_CHECKPOINT_FILE="+daemon.CheckpointFile(t.ID))
+	cmd.Env = append(cmd.Env, threadEnv(t.CPUs)...)
+	cmd.Env = wslEnv(cmd.Env)
 	// Multi-GPU: the daemon admitted the job against one card's free VRAM; run it there.
 	cmd.Env = append(cmd.Env, pinGPU(v.Device, v.Vendor)...)
 	// Its VRAM share: a GPU framework's cache grows to what the card has, past the human's reserve,
@@ -415,4 +418,64 @@ func watchLauncher(detachedChild bool) {
 
 func (l launcherProc) gone() bool {
 	return l.pid > 1 && !sysinfo.Same(l.pid, l.created)
+}
+
+// threadEnv caps the common thread pools to a job's declared CPUs (--cpus): OpenMP, MKL, OpenBLAS,
+// numexpr, torch (OMP), TensorFlow and XLA/JAX. Without it each sizes itself to every CPU the
+// machine has (12/17: three JAX processes took about 10 of 16 CPUs while the human gamed).
+func threadEnv(cpus int) []string {
+	if cpus <= 0 {
+		return nil
+	}
+	n := fmt.Sprint(cpus)
+	return []string{"OMP_NUM_THREADS=" + n, "MKL_NUM_THREADS=" + n, "OPENBLAS_NUM_THREADS=" + n,
+		"NUMEXPR_NUM_THREADS=" + n, "VECLIB_MAXIMUM_THREADS=" + n, "RAYON_NUM_THREADS=" + n,
+		"TF_NUM_INTRAOP_THREADS=" + n, "TF_NUM_INTEROP_THREADS=1", "FIREFIGHTER_CPUS=" + n,
+		"XLA_FLAGS=--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=" + n}
+}
+
+// wslEnv passes the job's firefighter variables into WSL (WSLENV): a command that runs wsl.exe
+// starts its work in the Linux VM, and FIREFIGHTER_JOB_ID is how the guard finds those processes
+// to pause, stop or pin them; the pause files are translated to Linux paths (/p).
+func wslEnv(env []string) []string {
+	pass := map[string]string{}
+	var cur string
+	for _, e := range env {
+		k, _, _ := strings.Cut(e, "=")
+		switch {
+		case strings.EqualFold(k, "WSLENV"):
+			cur = strings.TrimPrefix(e, k+"=")
+		case strings.HasSuffix(k, "_FILE") && strings.HasPrefix(k, "FIREFIGHTER_"):
+			pass[k] = "/p"
+		case strings.HasPrefix(k, "FIREFIGHTER_") || strings.HasSuffix(k, "_NUM_THREADS") || k == "XLA_FLAGS" ||
+			strings.HasPrefix(k, "TF_NUM_") || k == "VECLIB_MAXIMUM_THREADS" || k == "CUDA_VISIBLE_DEVICES":
+			pass[k] = ""
+		}
+	}
+	have := map[string]bool{}
+	for _, f := range strings.Split(cur, ":") {
+		k, _, _ := strings.Cut(f, "/")
+		have[strings.ToUpper(k)] = f != ""
+	}
+	keys := make([]string, 0, len(pass))
+	for k := range pass {
+		if !have[strings.ToUpper(k)] {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	parts := []string{}
+	if cur != "" {
+		parts = append(parts, cur)
+	}
+	for _, k := range keys {
+		parts = append(parts, k+pass[k])
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if k, _, _ := strings.Cut(e, "="); !strings.EqualFold(k, "WSLENV") {
+			out = append(out, e)
+		}
+	}
+	return append(out, "WSLENV="+strings.Join(parts, ":"))
 }

@@ -25,7 +25,8 @@ func (d *Daemon) suspend(j *job) {
 		}
 	}
 	d.signalContainer(j, "pause")
-	d.saveState() // now, not at the next periodic save: a crash in between would strand them
+	d.wslDo(j, sysinfo.WSLStop, 0) // its Linux processes inside WSL (freezing wsl.exe doesn't stop them)
+	d.saveState()                  // now, not at the next periodic save: a crash in between would strand them
 }
 
 // resume thaws a job's processes.
@@ -37,6 +38,7 @@ func (d *Daemon) resume(j *job) {
 		}
 	}
 	d.signalContainer(j, "unpause")
+	d.wslDo(j, sysinfo.WSLCont, 0)
 }
 
 // release undoes everything the daemon holds over jobs before it exits: suspended jobs resume and
@@ -356,6 +358,7 @@ func (d *Daemon) killJob(j *job, now time.Time) {
 	if j.container != "" {
 		d.docker(j.engine, "kill", j.container)
 	}
+	d.wslDo(j, sysinfo.WSLKill, 0)
 	d.each(j, sysinfo.Kill)
 	d.lastKill = now
 }

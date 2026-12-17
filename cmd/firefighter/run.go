@@ -23,7 +23,7 @@ import (
 type runFlags struct {
 	gpu, spot, detach, quiet, urgent, net, quick bool
 	minutes, vram, ram                           float64
-	bid                                          int
+	bid, cpus                                    int
 	name, project, evict, vendor                 string
 	id, log, requestID                           string
 }
@@ -38,6 +38,7 @@ func parseRun(args []string) (*runFlags, []string, error) {
 	fs.Float64Var(&r.minutes, "minutes", 0, "runtime estimate (lease)")
 	fs.Float64Var(&r.vram, "vram", 0, "peak VRAM GB")
 	fs.Float64Var(&r.ram, "ram", 0, "peak RAM GB")
+	fs.IntVar(&r.cpus, "cpus", 0, "CPU threads it may use: caps OpenMP/MKL/BLAS/JAX/torch thread pools (also inside WSL) and is what it claims")
 	fs.IntVar(&r.bid, "bid", 5, "1-10; prefer --urgent (10) or the default (5)")
 	fs.BoolVar(&r.urgent, "urgent", false, "the human is waiting on the result: starts sooner, costs 2x")
 	fs.BoolVar(&r.quick, "quick", false, "a short look (under ~3 min), e.g. `docker run --rm img ls`: a short job, so it can start ahead of longer ones when RAM allows; the WSL/Docker VM's file cache it read is given back after")
@@ -68,6 +69,9 @@ func parseRun(args []string) (*runFlags, []string, error) {
 	case "", "nvidia", "amd", "intel", "any":
 	default:
 		return r, nil, fmt.Errorf("--gpu-vendor must be nvidia, amd, intel or any (got %q)", r.vendor)
+	}
+	if r.cpus < 0 {
+		return nil, nil, errors.New("--cpus must be 1 or more")
 	}
 	if r.evict != "never" && r.evict != "graceful" && r.evict != "force" {
 		return nil, nil, fmt.Errorf("--evict must be never, graceful or force")
@@ -189,6 +193,9 @@ func detachArgs(r *runFlags, argv []string) []string {
 	if r.ram > 0 {
 		out = append(out, "--ram", fmt.Sprint(r.ram))
 	}
+	if r.cpus > 0 {
+		out = append(out, "--cpus", fmt.Sprint(r.cpus))
+	}
 	if r.name != "" {
 		out = append(out, "--name", r.name)
 	}
@@ -266,7 +273,7 @@ func run(args []string) (int, error) {
 	}
 	argv, container := dockerize(argv, r.id)
 	t := policy.Ticket{ID: r.id, Project: r.project, Name: r.name, Cwd: cwd, Command: strings.Join(argv, " "), CmdHash: hashCmd(argv),
-		GPU: r.gpu, VRAMGB: r.vram, RAMGB: r.ram, Minutes: r.minutes, Bid: r.bid, Evict: r.evict, Spot: r.spot, Quick: r.quick, ClientPID: os.Getpid(), WantVendor: r.vendor, Net: r.net || netCommand(argv), NetAuto: !r.net && netCommand(argv)}
+		GPU: r.gpu, VRAMGB: r.vram, RAMGB: r.ram, CPUs: r.cpus, Minutes: r.minutes, Bid: r.bid, Evict: r.evict, Spot: r.spot, Quick: r.quick, ClientPID: os.Getpid(), WantVendor: r.vendor, Net: r.net || netCommand(argv), NetAuto: !r.net && netCommand(argv)}
 	for attempt := 1; ; attempt++ {
 		code, requeue, err := turn(c, &t, argv, container, r.quiet) // &t: an amend while waiting carries into the next attempt
 		if err != nil || !requeue {
