@@ -195,6 +195,12 @@ func (d *Daemon) enforceCPU() {
 				j.applied[p] = key
 			}
 		}
+		if j.wsl && time.Since(j.wslNiceAt) > wslNiceEvery {
+			// Its Linux processes run inside the VM at normal priority, outside Windows' view (12/17:
+			// they lagged the machine); new ones it starts are caught on the next pass.
+			j.wslNiceAt = time.Now()
+			d.wslDo(j, sysinfo.WSLNice, 0)
+		}
 		if wslAllow := wslCPUs(allow, j.CPUs); j.wsl && j.applied[-2] != fmt.Sprint(wslAllow) {
 			// Inside WSL its threads run on the VM's CPUs: held to as many as the job may use (and
 			// no more than it declared).
@@ -247,3 +253,6 @@ func wslCPUs(allow, declared int) int {
 	}
 	return allow
 }
+
+// wslNiceEvery: how often a WSL job's Linux processes are set to the lowest priority again.
+const wslNiceEvery = time.Minute

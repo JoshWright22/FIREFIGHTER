@@ -61,12 +61,16 @@ func TestWSLJobCountsVMCPUAndGetsSignals(t *testing.T) {
 
 	d.enforceCPU()
 	got := drainWSL(d)
-	if len(got) != 1 || got[0].action != sysinfo.WSLPin || got[0].cpus != 4 || got[0].id != j.ID {
-		t.Fatalf("its Linux threads are pinned to its declared 4 CPUs: %+v", got)
+	if len(got) != 2 || got[0].action != sysinfo.WSLNice || got[1].action != sysinfo.WSLPin || got[1].cpus != 4 || got[1].id != j.ID {
+		t.Fatalf("its Linux processes get the lowest priority and are pinned to its declared 4 CPUs: %+v", got)
 	}
 	d.enforceCPU()
 	if got := drainWSL(d); len(got) != 0 {
-		t.Fatalf("pinned once, not every tick: %+v", got)
+		t.Fatalf("pinned and niced once, not every tick: %+v", got)
+	}
+	j.wslNiceAt = time.Now().Add(-wslNiceEvery - time.Second)
+	if got := drainWSL2(d); len(got) != 1 || got[0].action != sysinfo.WSLNice {
+		t.Fatalf("new Linux processes are niced again every minute: %+v", got)
 	}
 
 	d.suspend(j)
@@ -89,6 +93,11 @@ func TestWSLCPUs(t *testing.T) {
 			t.Errorf("wslCPUs(%d, %d) = %d, want %d", c.allow, c.declared, got, c.want)
 		}
 	}
+}
+
+func drainWSL2(d *Daemon) []wslCmd {
+	d.enforceCPU()
+	return drainWSL(d)
 }
 
 func drainWSL(d *Daemon) []wslCmd {

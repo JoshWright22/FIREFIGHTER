@@ -58,3 +58,6 @@ func volume(abs string) string {
 	}
 	return p
 }
+
+// PageReads: Windows only (elsewhere the RAM floor and the kernel's own pressure handle paging).
+func PageReads() (uint64, bool) { return 0, false }

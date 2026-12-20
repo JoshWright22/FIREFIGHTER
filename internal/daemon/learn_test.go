@@ -159,8 +159,9 @@ func TestReserveIsLearnedFromTheHumansUse(t *testing.T) {
 	}
 }
 
-// A job whose past runs keep many CPUs busy waits when the CPUs outside the human's reserve are
-// taken by jobs already running; a job with no history is never held for CPUs.
+// CPU never holds a start (Josh 12/20: "firefighter shouldn't stop things from running, it should
+// just stop them from lagging my computer"): a job whose runs keep 8 CPUs busy starts beside a
+// build using 10; both run at idle priority, on the cores outside the human's reserve.
 func TestAdmissionCountsLearnedCPUs(t *testing.T) {
 	d := testDaemon(t) // 16 CPUs, present: 4 reserved -> 12 for jobs, 15 with the 125% allowance
 	now := time.Now()
@@ -171,16 +172,11 @@ func TestAdmissionCountsLearnedCPUs(t *testing.T) {
 	fresh := d.addWaiting("unknown", 1, 30, time.Minute)
 	fresh.GPU = false
 	d.admit(now)
-	if big.State != "waiting" || !strings.Contains(d.blocker(big), "usually keeps 8.0 CPUs busy") {
-		t.Fatalf("render: state %s, blocker %q", big.State, d.blocker(big))
+	if big.State != "granted" || fresh.State != "granted" {
+		t.Fatalf("CPU never holds a start: render %s (%s), unknown %s", big.State, d.blocker(big), fresh.State)
 	}
-	if fresh.State != "granted" {
-		t.Fatalf("a job with no CPU history must not wait for CPUs: %s", d.blocker(fresh))
-	}
-	run.State = "done"
-	d.admit(now)
-	if big.State != "granted" {
-		t.Fatalf("render should start once the build is done: %s", d.blocker(big))
+	if why := d.cpuWhy(big); !strings.Contains(why, "usually keeps 8.0 CPUs busy") {
+		t.Fatalf("the crowded CPU is still explained: %q", why)
 	}
 }
 
@@ -211,11 +207,7 @@ func TestUnusedRequestDecaysTowardsRealUse(t *testing.T) {
 	if got := d.reservedRAM(j); got != 6 {
 		t.Fatalf("during start-up the whole unused request is reserved: %.2f, want 6", got)
 	}
-	j.workSec = reserveSettle + reserveHalfLife // one half-life: 6.9 + (12-6.9)/2 = 9.45 -> 3.45 beyond its 6
-	if got := d.reservedRAM(j); got < 3.4 || got > 3.5 {
-		t.Fatalf("after one half-life: %.2f, want 3.45", got)
-	}
-	j.workSec = reserveSettle + 20*reserveHalfLife
+	j.workSec = reserveSettle + 1 // settled: its measured peak + 15% is all it reserves (12/20)
 	if got := d.reservedRAM(j); got < 0.89 || got > 0.92 {
 		t.Fatalf("settled: %.2f, want 0.9 (15%% of its 6 GB peak)", got)
 	}

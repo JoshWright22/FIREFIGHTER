@@ -97,8 +97,8 @@ func TestIdleMachineDropsSettledReservations(t *testing.T) {
 	r.ramGB, r.peakRAM, r.workSec = 3, 3, reserveSettle+30 // settled at 3 of its 8 GB, still decaying
 	fresh := d.addRunning("just started", 4, now)
 	fresh.ramGB, fresh.workSec = 0.5, 10
-	if d.reservedRAM(r) < 1 {
-		t.Fatalf("busy machine: its unused request still decays (%.2f GB reserved)", d.reservedRAM(r))
+	if got := d.reservedRAM(r); got < 0.44 || got > 0.46 {
+		t.Fatalf("busy machine, settled: 15%% over its 3 GB peak to grow into (0.45), got %.2f", got)
 	}
 	// The GPU sits idle with a job waiting for longer than idleBackfillAfter.
 	w := d.addWaiting("lgbm2", 3.9, 20, time.Minute)
@@ -117,5 +117,26 @@ func TestIdleMachineDropsSettledReservations(t *testing.T) {
 	d.sampleUtil(now.Add(time.Second), 1)
 	if d.idleBackfill {
 		t.Fatal("no job waiting: backfill off")
+	}
+}
+
+// Paging is lag: hard faults with RAM near the human's floor count as RAM pressure (the ladder
+// moves a job's RAM out); the same paging with plenty free (a game loading a level) doesn't.
+func TestPagingNearTheFloorIsPressure(t *testing.T) {
+	d := testDaemon(t)
+	d.addRunning("job", 3, time.Now().Add(-time.Minute))
+	floor := d.ramFloor()
+	d.pageRate = pagingPagesPerSec + 100
+	d.snap.RAMAvailGB = floor + 1
+	if !d.paging() {
+		t.Fatal("paging hard with RAM near the floor: pressure")
+	}
+	d.snap.RAMAvailGB = floor + pagingNearFloorGB + 5
+	if d.paging() {
+		t.Fatal("paging with plenty of RAM free: a program reading its files, not pressure")
+	}
+	d.snap.RAMAvailGB, d.pageRate = floor+1, pagingPagesPerSec-100
+	if d.paging() {
+		t.Fatal("little paging: no pressure")
 	}
 }

@@ -29,3 +29,10 @@ func TestWSLJobScript(t *testing.T) {
 		t.Error("pin needs a CPU count")
 	}
 }
+
+func TestWSLNiceScript(t *testing.T) {
+	s, err := wslJobScript("0a1b2c3d", WSLNice, 0)
+	if err != nil || !strings.Contains(s, `renice -n 19 -p "$p"`) || !strings.Contains(s, `ionice -c 3 -p "$p"`) {
+		t.Fatalf("nice: lowest CPU priority and idle I/O: %s %v", s, err)
+	}
+}

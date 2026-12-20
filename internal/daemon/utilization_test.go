@@ -109,7 +109,7 @@ func TestDeclaredRAMBeatsAnInflatedHistory(t *testing.T) {
 func TestReservationEndsPastTheLease(t *testing.T) {
 	d := testDaemon(t)
 	j := d.addRunning("hub-apply batch", 0.3, time.Now().Add(-40*time.Minute))
-	j.NeedRAM, j.Minutes, j.workSec = 1.4, 30, 100
+	j.NeedRAM, j.Minutes, j.workSec = 1.4, 30, 60 // still starting up: its request holds
 	if r := d.reservedRAM(j); r != 0 {
 		t.Fatalf("past its lease: reserved %.1f, want 0", r)
 	}

@@ -130,10 +130,6 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 			d.driveOf = map[string]string{j.Cwd: "drive"}
 			d.disks = map[string]sysinfo.Disk{"drive": {TotalGB: 100, FreeGB: 12}}
 		}},
-		{"managed CPUs", blockCPU, "usually keeps 8.0 CPUs busy", 0, func(d *Daemon, j *job, now time.Time) {
-			j.GPU, j.NeedCPU = false, 8
-			d.addRunning("uses CPUs", 1, now.Add(-time.Minute)).NeedCPU = 12
-		}},
 		{"outside RAM", blockRAM, "needs 2.0 GB RAM", -1, func(d *Daemon, _ *job, _ time.Time) {
 			d.snap.RAMAvailGB = 5
 		}},

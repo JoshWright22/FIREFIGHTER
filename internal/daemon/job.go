@@ -21,6 +21,7 @@ type job struct {
 	applied     map[int]string // pid -> cpu set applied
 	cpuNow      float64        // CPUs in use (with its share of the WSL VM's, when it runs work there)
 	wsl         bool           // it runs wsl.exe: part of its work is inside the WSL VM
+	wslNiceAt   time.Time      // when its Linux processes were last set to the lowest priority
 	ramGB       float64
 	vramGB      float64
 	gpuUtil     float64

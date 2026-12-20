@@ -18,7 +18,8 @@ const (
 	WSLStop WSLAction = "STOP"
 	WSLCont WSLAction = "CONT"
 	WSLKill WSLAction = "KILL"
-	WSLPin  WSLAction = "PIN" // taskset to the first n CPUs of the VM
+	WSLPin  WSLAction = "PIN"  // taskset to the first n CPUs of the VM
+	WSLNice WSLAction = "NICE" // lowest CPU priority (nice 19) and idle I/O, like a job on Windows
 )
 
 // wslJobScript is the root shell script run in each running distro: every process whose
@@ -33,6 +34,8 @@ func wslJobScript(id string, action WSLAction, cpus int) (string, error) {
 	switch action {
 	case WSLStop, WSLCont, WSLKill:
 		do = "kill -" + string(action) + ` "$p" 2>/dev/null`
+	case WSLNice:
+		do = `renice -n 19 -p "$p" >/dev/null 2>&1; ionice -c 3 -p "$p" >/dev/null 2>&1`
 	case WSLPin:
 		if cpus < 1 {
 			return "", fmt.Errorf("pin needs at least 1 CPU")

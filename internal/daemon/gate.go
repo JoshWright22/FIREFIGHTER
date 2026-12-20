@@ -174,9 +174,10 @@ func (d *Daemon) gateResources(j *job, ctx *admitCtx) Decision {
 	if why := d.diskWhy(j); why != "" {
 		return blocked(blockDisk, why, false)
 	}
-	if why := d.cpuWhy(j); why != "" {
-		return blocked(blockCPU, why, true)
-	}
+	// CPU never holds a start (Josh 12/20: "firefighter shouldn't stop things from running, it should
+	// just stop them from lagging my computer"): jobs run at idle CPU priority and, while the human
+	// is there, on the cores outside the human's reserve (enforceCPU), so Windows gives the human's
+	// programs the CPU first and busy jobs share theirs. cpuWhy still explains a crowded CPU.
 	if hold := d.ramGate(j, ctx, overdue); hold.Kind != blockNone {
 		ctx.ramBlocked = true
 		if overdue && head.Kind == blockNone {

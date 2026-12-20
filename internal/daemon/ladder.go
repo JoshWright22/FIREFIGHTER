@@ -78,7 +78,8 @@ func (d *Daemon) ladder(now time.Time) {
 	// Memory pressure, measured first: the game ladder below only evicts suspended jobs when the
 	// memory they hold is what the human is short of.
 	ramFloor := d.ramFloor()
-	ramShort := d.snap.RAMTotalGB > 0 && d.snap.RAMAvailGB < ramFloor
+	d.observePaging(now)
+	ramShort := d.snap.RAMTotalGB > 0 && (d.snap.RAMAvailGB < ramFloor || d.paging())
 	vramCard := d.vramShortCard()
 	d.ramLow = since(d.ramLow, ramShort, now)
 	d.vramLow = since(d.vramLow, vramCard >= 0, now)

@@ -150,11 +150,14 @@ func (d *Daemon) reservedRAM(j *job) float64 {
 	if j.held == "ram" {
 		return math.Max(0, math.Max(need, j.heldRAM)-j.ramGB) // suspended to free RAM: it takes this back when it resumes
 	}
-	if seen := j.peakRAM * (1 + usage.SafetyMargin); j.State == "running" && j.workSec > reserveSettle && need > seen {
-		need = seen + (need-seen)*math.Pow(0.5, (j.workSec-reserveSettle)/reserveHalfLife)
-	}
-	if j.State == "running" && d.idleBackfill && j.workSec > reserveSettle && j.suspended.IsZero() {
-		return 0 // the machine sits idle with jobs waiting: only what it really holds counts (idleBackfillAfter)
+	if j.State == "running" && j.workSec > reserveSettle && j.suspended.IsZero() {
+		// Settled: what it measurably peaked at (+15% to grow into) is all it reserves, declared or
+		// not (Josh 12/20: run now, and stop jobs from lagging the machine rather than from
+		// starting). If it grows after all, the RAM ladder suspends the newest job first.
+		need = math.Min(need, j.peakRAM*(1+usage.SafetyMargin))
+		if d.idleBackfill {
+			return 0 // the machine sits idle with jobs waiting: only what it really holds counts
+		}
 	}
 	if j.State == "running" && (j.pastLease(time.Now()) || (j.Background && j.workSec > 120)) {
 		// Past its lease (an --evict never job that runs on), or a bot's job once it has started:
@@ -466,6 +469,8 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 	}
 	critFloor := total * c.Ladder.KillBelowRAMPct / 100
 	short, critical := avail < floor, avail < critFloor
+	paging := d.paging()
+	short = short || paging
 	d.ramCrit = since(d.ramCrit, critical, now)
 	if short {
 		d.ramLowLast = now
@@ -519,6 +524,12 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 	if !wait && (sustained || critical) && now.Sub(d.lastHold) > holdGap {
 		need := floor - avail
 		why := d.ramWhy(avail, floor)
+		if paging && need < 1 {
+			// Hard faults, not the floor: the human's programs are being paged back in (lag). One job's
+			// RAM, the lowest band and newest first, goes to the pagefile instead.
+			need = 1
+			why = fmt.Sprintf("Windows is paging (%.0f pages read/s from disk with %.1f GB free): the human's programs stall", d.pageRate, avail)
+		}
 		if v := d.ramVictim(need); v != nil && sysinfo.CanTrim {
 			d.hold(v, "ram", why, now)
 			return
@@ -596,4 +607,34 @@ func (d *Daemon) ramCovers(j *job, need float64) bool {
 		}
 	}
 	return sum >= need
+}
+
+// pagingPagesPerSec: hard-fault page reads per second (smoothed over ~5 s) that mean the machine is
+// paging programs back in, which the human feels as lag; counted as RAM pressure only while free RAM
+// is within pagingNearFloorGB of the floor (a game loading a level reads as much from its files).
+const (
+	pagingPagesPerSec = 800.0
+	pagingNearFloorGB = 2.0
+)
+
+// observePaging updates the smoothed hard-fault page-read rate.
+func (d *Daemon) observePaging(now time.Time) {
+	n, ok := sysinfo.PageReads()
+	if !ok {
+		d.pageRate, d.pageAt = 0, time.Time{}
+		return
+	}
+	if !d.pageAt.IsZero() && n >= d.pageN {
+		if dt := now.Sub(d.pageAt).Seconds(); dt > 0 && dt < 30 {
+			d.pageRate += (1 - math.Exp(-dt/5)) * (float64(n-d.pageN)/dt - d.pageRate)
+		}
+	}
+	d.pageN, d.pageAt = n, now
+}
+
+// paging: the machine is paging hard with RAM near the human's floor, and a job runs that could be
+// moved out.
+func (d *Daemon) paging() bool {
+	return d.pageRate > pagingPagesPerSec && d.snap.RAMTotalGB > 0 &&
+		d.snap.RAMAvailGB < d.ramFloor()+pagingNearFloorGB && len(d.running()) > 0
 }

@@ -84,7 +84,10 @@ type Daemon struct {
 	prevOpen       map[string]OpenJob       // running jobs the previous daemon granted, until re-registered
 	spawned        map[string]spawnedRunner // job id -> the runner the guard started for an agent
 	idleBackfill   bool                     // the CPU or GPU has sat idle with jobs waiting for idleBackfillAfter
-	storms         []sysinfo.Storm          // found by the last off-lock scan, handled in the step
+	pageN          uint64                   // hard-fault page reads so far (sysinfo.PageReads)
+	pageAt         time.Time
+	pageRate       float64         // hard-fault page reads per second, smoothed
+	storms         []sysinfo.Storm // found by the last off-lock scan, handled in the step
 	stormAt        time.Time
 	stormNotes     []string
 	leftover       map[string]string    // container id -> the finished job it was guessed to belong to
