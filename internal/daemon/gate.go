@@ -92,7 +92,7 @@ func (d *Daemon) newAdmitCtx(now time.Time) *admitCtx {
 	for _, j := range d.jobs {
 		if j.State == "running" || j.State == "granted" {
 			ctx.active++
-			if j.GPU {
+			if j.GPU && j.suspended.IsZero() {
 				ctx.gpuRunning++
 			}
 		}
@@ -165,7 +165,7 @@ func (d *Daemon) gateResources(j *job, ctx *admitCtx) Decision {
 		if decision.Kind != blockNone {
 			return decision
 		}
-	} else if head.Kind != blockNone && !passesHead(j, *head) {
+	} else if head.Kind != blockNone && !passesHead(j, *head) && j.NeedRAM > smallRAMJob {
 		return backfillHold("RAM", *head)
 	}
 	if why := d.storageWhy(j); why != "" {
@@ -226,7 +226,7 @@ func (d *Daemon) gpuGate(j *job, ctx *admitCtx, ramHead Decision) Decision {
 		// Measured, not feared: the card's smoothed load now plus this job's usual load. Two jobs
 		// past 100% only share the card's time (each runs slower, none fails), so the line is 150%:
 		// a half-busy card takes a second job (Josh 11/22: data-pow10 held at ~50% busy).
-		if now := d.measuredUtil(card); d.cardJobs(card) > 0 && j.PredGPU > 0 && now+j.PredGPU > 150 {
+		if now := d.measuredUtil(card) + d.grantedLoad(card); d.cardJobs(card) > 0 && j.PredGPU > 0 && now+j.PredGPU > 150 {
 			return blocked(blockGPUPacking, fmt.Sprintf("GPU packing: the card is %.0f%% busy (measured, last 30 s) and this job usually adds %.0f%%: more than 150%% would slow both a lot", now, j.PredGPU), true)
 		}
 	}
@@ -267,7 +267,17 @@ func (d *Daemon) gpuGate(j *job, ctx *admitCtx, ramHead Decision) Decision {
 	return Decision{Text: "GPU turn queue", Forecastable: true, Card: card, backfilled: waiting || ramHead.Kind != blockNone}
 }
 
+// smallRAMJob: a job needing this little RAM passes a large overdue job's RAM hold (12/20: under
+// RAM pressure, 1.5 GB jobs waited while room was kept for a 9 GB one). Small jobs finish and
+// free their RAM; the large one still starts as soon as its room is there.
+const smallRAMJob = 2.0
+
 func (d *Daemon) ramGate(j *job, ctx *admitCtx, overdue bool) Decision {
+	if d.paging() {
+		// Windows is paging the human's programs back in: a new job would add to the lag. The RAM
+		// ladder moves a job out; starts resume when it stops.
+		return blocked(blockRAM, fmt.Sprintf("Windows is paging (%.0f pages read/s from disk, %.1f GB free): no new job starts until it stops", d.pageRate, d.snap.RAMAvailGB), false)
+	}
 	lone := overdue && ctx.active == 0 && j.NeedRAM <= ctx.ram
 	if need := j.NeedRAM + ctx.margin; need > ctx.ram && !lone {
 		why := d.waitRAMWhy(j, ctx) + nearMiss(j.ID, "ram", j.NeedRAM, j.RAMGB, ctx.ram-ctx.margin)
@@ -358,4 +368,16 @@ func (d *Daemon) outsideGPUHold() Decision {
 		why += ": " + strings.Join(users, ", ")
 	}
 	return blocked(blockOutsideGPU, why, false)
+}
+
+// grantedLoad is the usual GPU load of jobs granted on a card that haven't started yet: the card's
+// measured load doesn't show them, and with slots set by load, not count, the next job counts them.
+func (d *Daemon) grantedLoad(card int) float64 {
+	sum := 0.0
+	for _, j := range d.jobs {
+		if j.GPU && j.State == "granted" && d.onCard(j, card) {
+			sum += j.PredGPU
+		}
+	}
+	return sum
 }

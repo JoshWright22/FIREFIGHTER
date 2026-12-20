@@ -147,8 +147,14 @@ func (d *Daemon) ramMost() float64 {
 // A job that grows later is what the RAM ladder is for.
 func (d *Daemon) reservedRAM(j *job) float64 {
 	need := j.NeedRAM
-	if j.held == "ram" {
-		return math.Max(0, math.Max(need, j.heldRAM)-j.ramGB) // suspended to free RAM: it takes this back when it resumes
+	if j.held == "ram" && time.Since(j.heldAt) < heldRoomFor {
+		return math.Max(0, math.Max(need, j.heldRAM)-j.ramGB) // suspended to free RAM: room to take it back soon
+	}
+	if !j.suspended.IsZero() {
+		// Suspended (for a game, or for RAM longer than heldRoomFor): it holds what it holds and
+		// reserves nothing more, so the room goes to jobs that can run (12/20: one suspended for
+		// paging kept 4.5 GB and a GPU slot while five jobs waited). It resumes when there's room.
+		return 0
 	}
 	if j.State == "running" && j.workSec > reserveSettle && j.suspended.IsZero() {
 		// Settled: what it measurably peaked at (+15% to grow into) is all it reserves, declared or
@@ -181,6 +187,9 @@ const (
 
 func (d *Daemon) reservedVRAM(j *job) float64 {
 	need := math.Max(j.NeedVRAM, j.LearnedVRAM) // a believed low --vram doesn't shrink what others must leave it
+	if !j.suspended.IsZero() {
+		return 0 // suspended: what it allocated is in the card's measured use; nothing more is kept
+	}
 	if j.State == "running" {
 		if j.pastLease(time.Now()) {
 			return 0
@@ -638,3 +647,7 @@ func (d *Daemon) paging() bool {
 	return d.pageRate > pagingPagesPerSec && d.snap.RAMTotalGB > 0 &&
 		d.snap.RAMAvailGB < d.ramFloor()+pagingNearFloorGB && len(d.running()) > 0
 }
+
+// heldRoomFor: how long a job suspended for RAM keeps room to take its RAM back; past this, others
+// may use that room and it resumes when RAM is free again.
+const heldRoomFor = 5 * time.Minute

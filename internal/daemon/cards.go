@@ -188,8 +188,8 @@ func (d *Daemon) lighter(a, b int, leftA, leftB float64) bool {
 func (d *Daemon) cardJobs(i int) int {
 	n := 0
 	for _, j := range d.jobs {
-		if j.GPU && (j.State == "running" || j.State == "granted") && d.onCard(j, i) {
-			n++
+		if j.GPU && (j.State == "granted" || (j.State == "running" && j.suspended.IsZero())) && d.onCard(j, i) {
+			n++ // a suspended job holds no slot (12/20: one suspended for paging kept 5 GPU jobs waiting)
 		}
 	}
 	return n
@@ -234,10 +234,14 @@ func (d *Daemon) cardBlock(i int) BlockKind {
 	if outside {
 		n = 1
 	}
+	// gpu.max_jobs jobs always share a card; more join while its measured load leaves room (12/20:
+	// five small XGBoost jobs waited on a card 2-3% busy with 11 GB of VRAM free). VRAM need and the
+	// 150% load check in gpuGate still apply to each, and gpuHardCap bounds the count.
 	kind := blockNone
-	if n >= c.GPU.MaxJobs {
+	switch {
+	case n >= max(c.GPU.MaxJobs, gpuHardCap), n >= c.GPU.MaxJobs && util >= c.GPU.PackBelowUtil:
 		kind = blockGPUSlot
-	} else if n > 0 && util >= c.GPU.PackBelowUtil {
+	case n > 0 && util >= c.GPU.PackBelowUtil:
 		kind = blockGPUPacking
 	}
 	if outside && kind != blockNone {
@@ -278,3 +282,7 @@ func (d *Daemon) cardLeft(t *policy.Ticket) float64 {
 	_, left := d.cardFor(t)
 	return left - d.res.VRAMGB
 }
+
+// gpuHardCap: the most jobs on one card however idle it looks (each holds a CUDA context and
+// some VRAM of its own; past this the card's scheduler, not firefighter, would decide).
+const gpuHardCap = 6

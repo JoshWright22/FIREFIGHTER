@@ -34,7 +34,18 @@ func TestProcessStormIsStoppedWhenRAMRunsShort(t *testing.T) {
 		}
 	})
 	time.Sleep(500 * time.Millisecond)
-	d.storms = sysinfo.Storms(sysinfo.StormParams{MinCount: 50, MinGB: 0, Within: 10 * time.Minute}, nil)
+	d.storms = nil
+	ours := map[int]bool{}
+	for _, c := range cmds {
+		ours[c.Process.Pid] = true
+	}
+	// Only this test's own storm: a busy machine has real ones too (12/20: 52 conhost.exe of live
+	// agent shells), and the step below stops what it finds.
+	for _, s := range sysinfo.Storms(sysinfo.StormParams{MinCount: 50, MinGB: 0, Within: 10 * time.Minute}, nil) {
+		if len(s.PIDs) > 0 && ours[s.PIDs[0]] {
+			d.storms = append(d.storms, s)
+		}
+	}
 	if len(d.storms) != 1 || len(d.storms[0].PIDs) < n {
 		t.Fatalf("the %d identical processes weren't found as one storm: %+v", n, d.storms)
 	}

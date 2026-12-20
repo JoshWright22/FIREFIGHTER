@@ -56,6 +56,7 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 			d.cfg.GPU.MaxJobs = 1
 			d.snap.GPUs = append(d.snap.GPUs, sysinfo.GPU{Vendor: "amd", VRAMGB: 16})
 			d.addRunning("owns the NVIDIA turn", 1, now.Add(-time.Minute))
+			d.cardUtil[0] = 90 // measurably busy: past gpu.max_jobs only an idle card takes more
 		}},
 		{"card above packing limit", blockGPUPacking, "at or above gpu.pack_below_util", 0, func(d *Daemon, _ *job, now time.Time) {
 			d.cfg.GPU.MaxJobs, d.cfg.GPU.PackBelowUtil = 2, 60
@@ -109,7 +110,7 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 			d.addWaiting("VRAM head", 1, 30, 2*time.Hour).NeedVRAM = 10 // waited past 2 x max_wait: holds the card even with its start unknown
 		}},
 		{"CPU head waiting for RAM", blockBackfill, "waited longest for RAM", -1, func(d *Daemon, j *job, _ time.Time) {
-			j.GPU = false
+			j.GPU, j.NeedRAM = false, 3 // above smallRAMJob: small jobs pass a RAM head
 			d.addWaiting("CPU RAM head", 25, 30, 2*time.Hour).GPU = false
 		}},
 		{"GPU head waiting for RAM", blockBackfill, "waited longest for RAM", -1, func(d *Daemon, _ *job, _ time.Time) {

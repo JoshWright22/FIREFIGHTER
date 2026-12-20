@@ -140,3 +140,72 @@ func TestPagingNearTheFloorIsPressure(t *testing.T) {
 		t.Fatal("little paging: no pressure")
 	}
 }
+
+// 12/20 16:38: a job suspended for paging kept its GPU slot and 4.5 GB reserved while five GPU
+// jobs waited on a card 2-3% busy with 11 GB of VRAM free.
+func TestSuspendedJobHoldsNoSlotOrRoom(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	s := d.addRunning("sketch2", 4.5, now.Add(-10*time.Minute))
+	s.ramGB = 0.2
+	if d.cardJobs(0) != 1 {
+		t.Fatal("a running GPU job holds a slot")
+	}
+	s.suspended, s.pausedAt = now, now // suspended for a game
+	if d.cardJobs(0) != 0 || d.reservedRAM(s) != 0 || d.reservedVRAM(s) != 0 {
+		t.Fatalf("suspended: no slot (%d), no RAM (%.1f) or VRAM (%.1f) reserved", d.cardJobs(0), d.reservedRAM(s), d.reservedVRAM(s))
+	}
+	s.held, s.heldAt, s.heldRAM = "ram", now, 4.5 // suspended to free RAM, just now
+	if d.reservedRAM(s) < 4 {
+		t.Fatalf("just suspended for RAM: room to take it back soon, got %.1f", d.reservedRAM(s))
+	}
+	s.heldAt = now.Add(-heldRoomFor - time.Second)
+	if d.reservedRAM(s) != 0 {
+		t.Fatalf("suspended for RAM past heldRoomFor: the room goes to jobs that can run, got %.1f", d.reservedRAM(s))
+	}
+}
+
+func TestGPUSlotsFollowMeasuredLoad(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	d.cfg.GPU.MaxJobs = 2
+	for i := 0; i < 2; i++ {
+		d.addRunning("small xgb", 0.5, now.Add(-time.Minute))
+	}
+	d.cardUtil[0] = 3
+	if k := d.cardBlock(0); k != blockNone {
+		t.Fatalf("2 jobs on a card 3%% busy: a third joins, got %v", k)
+	}
+	d.cardUtil[0] = 90
+	if k := d.cardBlock(0); k != blockGPUSlot {
+		t.Fatalf("past gpu.max_jobs on a busy card: full, got %v", k)
+	}
+	d.cardUtil[0] = 3
+	for i := 0; i < gpuHardCap-2; i++ {
+		d.addRunning("more", 0.5, now.Add(-time.Minute))
+	}
+	if k := d.cardBlock(0); k != blockGPUSlot {
+		t.Fatalf("%d jobs: the hard cap holds however idle the card, got %v", gpuHardCap, k)
+	}
+}
+
+func TestSmallJobsPassAndPagingHoldsStarts(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	head := d.addWaiting("big 9 GB", 25, 30, 2*time.Hour)
+	head.GPU = false
+	small := d.addWaiting("small", 1.5, 30, time.Minute)
+	small.GPU = false
+	d.admit(now)
+	if small.State != "granted" {
+		t.Fatalf("a 1.5 GB job passes a 25 GB job's RAM hold: %s", d.blocker(small))
+	}
+	d.addRunning("job", 2, now.Add(-time.Minute))
+	d.pageRate, d.snap.RAMAvailGB = pagingPagesPerSec+100, d.ramFloor()+1
+	late := d.addWaiting("late", 0.5, 30, time.Minute)
+	late.GPU = false
+	d.admit(now)
+	if late.State != "waiting" || !strings.Contains(d.blocker(late), "Windows is paging") {
+		t.Fatalf("paging: no new start, got %s (%s)", late.State, d.blocker(late))
+	}
+}
