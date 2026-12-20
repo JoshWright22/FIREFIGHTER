@@ -209,3 +209,33 @@ func TestSmallJobsPassAndPagingHoldsStarts(t *testing.T) {
 		t.Fatalf("paging: no new start, got %s (%s)", late.State, d.blocker(late))
 	}
 }
+
+// 12/20 16:42: commit 51.3 of 52.6 GB; two suspended first runs held 7.0 and 6.3 GB of commit with
+// almost no RAM. Commit nearly used up asks the job holding the most to save and exit (requeued),
+// suspended ones first; suspending can't free commit.
+func TestCommitPressureEndsASuspendedJob(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	d.cfg.Reserve.CommitFreeGB = 3
+	d.snap.CommitLimitGB, d.snap.CommitMaxGB, d.snap.CommitUsedGB = 52.6, 52.6, 51.3
+	run := d.addRunning("running", 3, now.Add(-time.Minute))
+	run.ramGB = 3
+	sus := d.addRunning("suspended first run", 4, now.Add(-time.Minute))
+	sus.ramGB, sus.heldRAM, sus.held, sus.heldAt, sus.suspended = 0.1, 7, "ram", now, now
+	d.commitPressure(now)
+	d.commitPressure(now.Add(commitPressureFor + time.Second))
+	if sus.checkpoint.IsZero() || !run.checkpoint.IsZero() {
+		t.Fatalf("the suspended job holding 7 GB of commit is asked to exit (%v), the running one isn't (%v)", sus.checkpoint, run.checkpoint)
+	}
+	d.commitPressure(now.Add(commitPressureFor + 2*time.Second))
+	if !run.checkpoint.IsZero() {
+		t.Fatal("one job per commitActEvery")
+	}
+	d.snap.CommitUsedGB = 40
+	other := d.addRunning("other", 3, now)
+	other.ramGB = 3
+	d.commitPressure(now.Add(time.Hour))
+	if !other.checkpoint.IsZero() {
+		t.Fatal("commit room is back: nothing more")
+	}
+}

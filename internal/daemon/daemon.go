@@ -87,6 +87,8 @@ type Daemon struct {
 	pageN          uint64                   // hard-fault page reads so far (sysinfo.PageReads)
 	pageAt         time.Time
 	pageRate       float64         // hard-fault page reads per second, smoothed
+	commitLow      time.Time       // since when Windows commit has been under reserve.commit_free_gb
+	commitActAt    time.Time       // when a job was last asked to exit for commit
 	storms         []sysinfo.Storm // found by the last off-lock scan, handled in the step
 	stormAt        time.Time
 	stormNotes     []string

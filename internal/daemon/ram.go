@@ -480,6 +480,7 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 	short, critical := avail < floor, avail < critFloor
 	paging := d.paging()
 	short = short || paging
+	d.commitPressure(now)
 	d.ramCrit = since(d.ramCrit, critical, now)
 	if short {
 		d.ramLowLast = now
@@ -651,3 +652,49 @@ func (d *Daemon) paging() bool {
 // heldRoomFor: how long a job suspended for RAM keeps room to take its RAM back; past this, others
 // may use that room and it resumes when RAM is free again.
 const heldRoomFor = 5 * time.Minute
+
+// commitPressure: Windows commit nearly used up, even with the page file at its largest. A
+// suspended job frees physical RAM but keeps its commit (12/20 16:42: two suspended first runs
+// held 7.0 and 6.3 GB of commit, 51.3 of 52.6 GB in use, while Windows paged at 1,700 pages/s).
+// Past commitPressureFor, the job holding the most is asked to save and exit (it's requeued),
+// suspended ones first, one every commitActEvery.
+func (d *Daemon) commitPressure(now time.Time) {
+	room := d.snap.CommitRoomGB()
+	low := room >= 0 && d.cfg.Reserve.CommitFreeGB > 0 && room < d.cfg.Reserve.CommitFreeGB
+	d.commitLow = since(d.commitLow, low, now)
+	if !low || now.Sub(d.commitLow) < commitPressureFor || now.Sub(d.commitActAt) < commitActEvery {
+		return
+	}
+	var v *job
+	for _, j := range d.running() {
+		if !j.killedAt.IsZero() || !j.checkpoint.IsZero() || j.ramGB+j.heldRAM < minHoldRAM {
+			continue
+		}
+		if v == nil || commitBefore(j, v) {
+			v = j
+		}
+	}
+	if v == nil {
+		return
+	}
+	d.commitActAt = now
+	d.requestCheckpoint(v, now, fmt.Sprintf("Windows commit is nearly used up (%.1f GB left with the page file at its largest, under %.0f GB): suspending frees RAM, not commit", room, d.cfg.Reserve.CommitFreeGB))
+}
+
+// commitBefore orders commit victims: suspended jobs (stalled anyway) before running ones, then the
+// lowest band, then the most memory held.
+func commitBefore(a, b *job) bool {
+	as, bs := !a.suspended.IsZero(), !b.suspended.IsZero()
+	if as != bs {
+		return as
+	}
+	if a.Band != b.Band {
+		return a.Band > b.Band
+	}
+	return math.Max(a.ramGB, a.heldRAM) > math.Max(b.ramGB, b.heldRAM)
+}
+
+const (
+	commitPressureFor = 10 * time.Second
+	commitActEvery    = 30 * time.Second
+)
