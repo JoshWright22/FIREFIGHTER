@@ -53,7 +53,7 @@ function manifest(goos, exe) {
     ],
     tools_generated: true, // firefighter_config is listed only when the human allows it
     keywords: ["gpu", "vram", "scheduler", "job-queue", "agents", "local"],
-    license: "MIT",
+    license: "LicenseRef-MITNC-1.0",
     compatibility: { platforms: [PLATFORM[goos]] },
   };
 }

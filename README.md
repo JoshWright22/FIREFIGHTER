@@ -5,7 +5,7 @@
   <a href="https://github.com/JoshWright22/FIREFIGHTER/releases"><img src="https://img.shields.io/github/v/release/JoshWright22/FIREFIGHTER?color=d4147a&label=release" alt="release"></a>
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-141216" alt="Windows, macOS, Linux">
   <img src="https://img.shields.io/badge/MCP-server-d4147a" alt="MCP server">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-141216" alt="MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-141216" alt="MITNC-1.0"></a>
   <a href="https://glama.ai/mcp/servers/JoshWright22/FIREFIGHTER"><img src="https://glama.ai/mcp/servers/JoshWright22/FIREFIGHTER/badges/score.svg" alt="JoshWright22/FIREFIGHTER MCP server"></a>
 </p>
 
@@ -240,4 +240,4 @@ Agents connected through MCP get six tools: `firefighter_submit`, `firefighter_w
 - [Integrations](docs/integrations.md): status line, event stream, HTTP API, Claude Code plugin, VS Code extension
 - [Research report](docs/research.md): the original survey of related projects and papers, with sources
 
-<p align="center"><img src="assets/icon.svg" width="72" alt=""><br><sub>MIT · built for people who run too many agents at once</sub></p>
+<p align="center"><img src="assets/icon.svg" width="72" alt=""><br><sub>MITNC-1.0 · built for people who run too many agents at once</sub></p>

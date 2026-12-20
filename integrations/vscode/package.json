@@ -4,7 +4,7 @@
   "description": "FIREFIGHTER lets several AI coding agents share one computer. See in the status bar which agent jobs are running or waiting and how busy your graphics card, processor and memory are. Works in VS Code, Cursor and Windsurf.",
   "version": "0.1.0",
   "publisher": "JoshWright22",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "icon": "icon.png",
   "repository": {
     "type": "git",
