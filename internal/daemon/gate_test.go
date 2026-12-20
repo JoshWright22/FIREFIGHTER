@@ -98,23 +98,12 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 			grant := d.addRunning("has a grant", 1, now.Add(-time.Minute))
 			grant.State, grant.NeedVRAM = "granted", 5
 		}},
-		{"backfill behind outside VRAM", blockBackfill, "waited longest for VRAM on this card", -1, func(d *Daemon, _ *job, _ time.Time) {
-			d.snap.GPUs[0].UsedGB = 10
-			d.addWaiting("VRAM head", 1, 30, 2*time.Hour).NeedVRAM = 10 // waited past 2 x max_wait: holds the card even with its start unknown
-		}},
 		{"backfill behind managed VRAM", blockBackfill, "waited longest for VRAM on this card", 0, func(d *Daemon, j *job, now time.Time) {
 			j.Minutes, j.PredMinutes = 120, 120 // longer than the head's wait for the card (~59 min): it doesn't end first
 			d.snap.GPUs[0].UsedGB = 10
 			owner := d.addRunning("holds VRAM", 1, now.Add(-time.Minute))
 			owner.vramGB, owner.NeedVRAM = 8, 8
 			d.addWaiting("VRAM head", 1, 30, 2*time.Hour).NeedVRAM = 10 // waited past 2 x max_wait: holds the card even with its start unknown
-		}},
-		{"CPU head waiting for RAM", blockBackfill, "waited longest for RAM", -1, func(d *Daemon, j *job, _ time.Time) {
-			j.GPU, j.NeedRAM = false, 3 // above smallRAMJob: small jobs pass a RAM head
-			d.addWaiting("CPU RAM head", 25, 30, 2*time.Hour).GPU = false
-		}},
-		{"GPU head waiting for RAM", blockBackfill, "waited longest for RAM", -1, func(d *Daemon, _ *job, _ time.Time) {
-			d.addWaiting("GPU RAM head", 25, 30, 2*time.Hour)
 		}},
 		{"storage claim", blockStorage, "space holds 12.0 GB, over its 10.0 GB claim", -1, func(d *Daemon, j *job, _ time.Time) {
 			d.storeRep = &storage.Report{Spaces: []storage.Space{{Project: j.Project, Over: true, GB: 10, UsedGB: 12}}}
@@ -141,6 +130,7 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 		{"RAM settling", blockRAM, "waiting 60 s for it to settle", 50.0 / 60, func(d *Daemon, _ *job, now time.Time) {
 			d.cfg.Reserve.RAMShrinkSeconds = 60
 			d.ramLowLast = now.Add(-10 * time.Second)
+			d.addRunning("runs", 0.1, now.Add(-time.Minute)).GPU = false // with a job running the full settle applies
 		}},
 		{"RAM reclaim", blockRAM, "giving the WSL/Docker VM's file cache back", -1, func(d *Daemon, _ *job, _ time.Time) {
 			d.reclaim.on = true

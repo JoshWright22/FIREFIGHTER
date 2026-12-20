@@ -323,6 +323,13 @@ func backfillHold(resource string, head Decision) Decision {
 // the running jobs would give back), it reserves nothing for a while: holding the whole line for a
 // start no one can foresee froze five bid-7 jobs behind one 6.5 GB job with 4.6 GB free (Josh 11/22).
 func (d *Daemon) makeHead(hold *Decision, j *job, ctx *admitCtx, kind BlockKind, head *Decision) bool {
+	if !d.withinReach(j, ctx, kind, hold.Card) {
+		// Out of reach: even with every running job ended it wouldn't fit (the rest is the human's or
+		// other programs'), so holding the line gains it nothing and leaves the machine idle (12/20
+		// 16:48: nothing running, a 8.3 GB head, 6.9 GB free, twelve smaller jobs waiting). Jobs that
+		// fit start; it starts once that room is really there.
+		return false
+	}
 	start, ok := d.expectedStart(j, ctx, kind)
 	if !ok {
 		// Unknown start: nothing reserved, so jobs that fit keep the machine busy, until the job
@@ -380,4 +387,20 @@ func (d *Daemon) grantedLoad(card int) float64 {
 		}
 	}
 	return sum
+}
+
+// withinReach: the room a head job waits for could come from jobs ending: free room plus what
+// running jobs hold covers its need.
+func (d *Daemon) withinReach(j *job, ctx *admitCtx, kind BlockKind, card int) bool {
+	switch kind {
+	case blockRAM:
+		return ctx.ram+d.ramHeld() >= j.NeedRAM+ctx.margin
+	case blockVRAM:
+		if card < 0 {
+			return true
+		}
+		_, left := d.cardFor(j.Ticket)
+		return left-d.res.VRAMGB+d.vramHeldOn(card) >= d.needOn(j.Ticket, card)
+	}
+	return true
 }

@@ -232,7 +232,7 @@ func TestAdmissionKeepsARAMMargin(t *testing.T) {
 	d.snap.RAMAvailGB = 12
 	d.ramLowLast = now.Add(-10 * time.Second)
 	d.admit(now)
-	if j.State != "waiting" || !strings.Contains(d.blocker(j), "waiting 60 s for it to settle") {
+	if j.State != "waiting" || !strings.Contains(d.blocker(j), "waiting 15 s for it to settle") { // nothing runs: idleSettleSeconds
 		t.Fatalf("granted right after a RAM shortage (state %s, blocker %q)", j.State, d.blocker(j))
 	}
 	d.ramLowLast = now.Add(-2 * time.Minute)
@@ -248,12 +248,27 @@ func TestShortJobsKeepTheGPUBusyWhileTheHeadWaitsForRAM(t *testing.T) {
 	d := testDaemon(t)
 	now := time.Now()
 	head := d.addWaiting("big", 20, 240, 100*time.Minute) // past 2 x max wait (45 min), start unknown
-	long := d.addWaiting("long", 2, 120, 2*time.Minute)
-	short := d.addWaiting("short", 2, 5, time.Minute)
+	long := d.addWaiting("long", 2.5, 120, 2*time.Minute)
+	short := d.addWaiting("short", 2.5, 5, time.Minute)
 	d.snap.RAMAvailGB = 12
+	d.addRunning("holds RAM", 14, now.Add(-time.Minute)).ramGB = 14 // its 20 GB is within reach once this ends
 	d.admit(now)
 	if head.State != "waiting" || long.State != "waiting" || short.State != "granted" || !short.backfilled {
 		t.Fatalf("head %s, long %s, short %s (backfilled %v)", head.State, long.State, short.State, short.backfilled)
+	}
+}
+
+// 12/20 16:48: nothing running, the head needs 8.3 GB with 6.9 free: no job's end can make room,
+// so holding the line only leaves the machine idle. Every job that fits starts.
+func TestOutOfReachHeadHoldsNothing(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	head := d.addWaiting("climb arm gpu", 20, 240, 100*time.Minute)
+	long := d.addWaiting("long", 2.5, 120, 2*time.Minute)
+	d.snap.RAMAvailGB = 12
+	d.admit(now)
+	if head.State != "waiting" || long.State != "granted" {
+		t.Fatalf("head %s, long %s: an out-of-reach head holds nothing", head.State, long.State)
 	}
 }
 

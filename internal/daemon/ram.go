@@ -388,12 +388,16 @@ func (d *Daemon) ramSettling(now time.Time) Decision {
 			return blocked(blockRAM, j.Name+" is suspended to free RAM and resumes first", false)
 		}
 	}
-	if ago := now.Sub(d.ramLowLast).Seconds(); !d.ramLowLast.IsZero() && ago < d.cfg.Reserve.RAMShrinkSeconds {
+	settle := d.cfg.Reserve.RAMShrinkSeconds
+	if len(d.running()) == 0 {
+		settle = math.Min(settle, idleSettleSeconds) // nothing runs: the dip was the human's, and the floor still applies
+	}
+	if ago := now.Sub(d.ramLowLast).Seconds(); !d.ramLowLast.IsZero() && ago < settle {
 		if ago < 1 {
 			return blocked(blockRAM, fmt.Sprintf("RAM is under the human's %.0f%% reserve (%.1f GB free)", d.res.RAMPct, d.snap.RAMAvailGB), false)
 		}
-		hold := blocked(blockRAM, fmt.Sprintf("RAM was under the human's reserve %.0f s ago: waiting %.0f s for it to settle", ago, d.cfg.Reserve.RAMShrinkSeconds), true)
-		hold.retryIn = dur(d.cfg.Reserve.RAMShrinkSeconds) - now.Sub(d.ramLowLast)
+		hold := blocked(blockRAM, fmt.Sprintf("RAM was under the human's reserve %.0f s ago: waiting %.0f s for it to settle", ago, settle), true)
+		hold.retryIn = dur(settle) - now.Sub(d.ramLowLast)
 		return hold
 	}
 	return Decision{}
@@ -698,3 +702,6 @@ const (
 	commitPressureFor = 10 * time.Second
 	commitActEvery    = 30 * time.Second
 )
+
+// idleSettleSeconds: the settle wait after RAM dipped under the reserve while no job runs.
+const idleSettleSeconds = 15.0
