@@ -52,9 +52,9 @@ func TestCommandNeedsAreLearnedPerResource(t *testing.T) {
 	if tk.NeedCPU < 2.8 || tk.NeedCPU > 3.3 || tk.PredGPU < 76 || tk.PredGPU > 88 || tk.NeedDisk < 2.2 || tk.NeedDisk > 2.8 {
 		t.Fatalf("CPUs %.2f, GPU %.0f%%, disk %.2f GB: want ~3, ~80, ~2.5", tk.NeedCPU, tk.PredGPU, tk.NeedDisk)
 	}
-	// An over-declaration is cut to 1.5 x the highest peak ever seen.
-	if got := need(30).NeedRAM; got < 7.6*1.5 || got > 7.6*1.5*1.06 {
-		t.Fatalf("declared 30 GB: need = %.2f, want ~%.1f", got, 7.6*1.5)
+	// Measured, a larger declaration is only a hint: the need is what its runs peaked at (12/20).
+	if got := need(30).NeedRAM; got < 7.6*1.15 || got > 7.6*1.15*1.06 {
+		t.Fatalf("declared 30 GB: need = %.2f, want ~%.1f (its learned peak, not the declaration)", got, 7.6*1.15)
 	}
 	// A run stopped for lack of RAM teaches more than it reached (x1.2).
 	d.finishRun("train", true, 9.0, 5.0, 3, 80, 2, true)
@@ -201,21 +201,21 @@ func TestGPUPackingUsesLearnedLoad(t *testing.T) {
 	}
 }
 
-// Borg's reservation: a running job's unused request is held back in full for its first 300 s of
-// work, then decays towards what it really uses (+15%), halving every 10 minutes.
+// Borg's reservation: a running job's unused request is held back in full for its start-up
+// (reserveSettle), then decays towards what it really uses (+15%), halving every reserveHalfLife.
 func TestUnusedRequestDecaysTowardsRealUse(t *testing.T) {
 	d := testDaemon(t)
 	j := d.addRunning("asked for 12", 12, time.Now().Add(-30*time.Minute)) // within its 60-minute lease
 	j.ramGB, j.peakRAM = 6, 6
-	j.workSec = 200
+	j.workSec = reserveSettle - 10
 	if got := d.reservedRAM(j); got != 6 {
 		t.Fatalf("during start-up the whole unused request is reserved: %.2f, want 6", got)
 	}
-	j.workSec = 300 + 600 // one half-life: 6.9 + (12-6.9)/2 = 9.45 -> 3.45 beyond its 6
+	j.workSec = reserveSettle + reserveHalfLife // one half-life: 6.9 + (12-6.9)/2 = 9.45 -> 3.45 beyond its 6
 	if got := d.reservedRAM(j); got < 3.4 || got > 3.5 {
-		t.Fatalf("after 15 min: %.2f, want 3.45", got)
+		t.Fatalf("after one half-life: %.2f, want 3.45", got)
 	}
-	j.workSec = 300 + 6000
+	j.workSec = reserveSettle + 20*reserveHalfLife
 	if got := d.reservedRAM(j); got < 0.89 || got > 0.92 {
 		t.Fatalf("settled: %.2f, want 0.9 (15%% of its 6 GB peak)", got)
 	}

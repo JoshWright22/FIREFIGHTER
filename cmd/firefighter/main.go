@@ -28,7 +28,7 @@ Agents queue their heavy jobs here; they take turns, and you always come first.
   firefighter quote [--gpu] --minutes N [--vram GB] [--ram GB]
                                  the market: price now, start time and cost per bid, busy odds
   firefighter bid <id> <1-10>    change a waiting job's tier (5 normal, 10 urgent)
-  firefighter amend <id> [--ram GB] [--vram GB] [--minutes N] [--urgent]  change a waiting job's declarations; it keeps its place and its waiting run
+  firefighter amend <id> [--ram GB] [--vram GB] [--cpus N] [--minutes N] [--urgent]  change a waiting job's declarations; it keeps its place and its waiting run
   firefighter wait <id>          block until a job ends; prints its receipt and log tail
   firefighter status [--json]    the human's reserve, what's running until when, the queue, budgets
   firefighter forecast [--json]  what the human and each known command are expected to use, as learned

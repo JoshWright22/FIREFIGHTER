@@ -141,15 +141,20 @@ func (d *Daemon) ramMost() float64 {
 // It is Borg's reservation (Verma et al., EuroSys 2015, section 5.5): equal to the request at
 // first, then "after 300 s, to allow for startup transients, it decays slowly towards the actual
 // usage plus a safety margin", and it rises at once when the job uses more. Here the gap between
-// the need and the job's own peak + 15% halves with every 10 minutes of work, so a job that asked
-// for 12 GB and settled at 7 doesn't keep the next job out for hours.
+// the need and the job's own peak + 15% halves with every reserveHalfLife of work after
+// reserveSettle, so a job that asked for 12 GB and settled at 7 lets the next job in within minutes
+// (12/20: agent-loop-lab's CPU sat idle 37 of 60 minutes behind reservations its jobs never used).
+// A job that grows later is what the RAM ladder is for.
 func (d *Daemon) reservedRAM(j *job) float64 {
 	need := j.NeedRAM
 	if j.held == "ram" {
 		return math.Max(0, math.Max(need, j.heldRAM)-j.ramGB) // suspended to free RAM: it takes this back when it resumes
 	}
-	if seen := j.peakRAM * (1 + usage.SafetyMargin); j.State == "running" && j.workSec > 300 && need > seen {
-		need = seen + (need-seen)*math.Pow(0.5, (j.workSec-300)/600)
+	if seen := j.peakRAM * (1 + usage.SafetyMargin); j.State == "running" && j.workSec > reserveSettle && need > seen {
+		need = seen + (need-seen)*math.Pow(0.5, (j.workSec-reserveSettle)/reserveHalfLife)
+	}
+	if j.State == "running" && d.idleBackfill && j.workSec > reserveSettle && j.suspended.IsZero() {
+		return 0 // the machine sits idle with jobs waiting: only what it really holds counts (idleBackfillAfter)
 	}
 	if j.State == "running" && (j.pastLease(time.Now()) || (j.Background && j.workSec > 120)) {
 		// Past its lease (an --evict never job that runs on), or a bot's job once it has started:
@@ -164,14 +169,21 @@ func (d *Daemon) reservedRAM(j *job) float64 {
 // holds now: its need at first, then, like reservedRAM, closing on its own measured peak + 15%
 // after 5 minutes of work, and nothing past its lease. A declared need kept whole for hours made a
 // 12 GB-free card show 8.1 (Josh 11/22).
+// reserveSettle is the work (seconds) before a job's reservation starts closing on its measured
+// peak (its start-up: imports, data loading); reserveHalfLife halves the gap from then on.
+const (
+	reserveSettle   = 90.0
+	reserveHalfLife = 120.0
+)
+
 func (d *Daemon) reservedVRAM(j *job) float64 {
 	need := math.Max(j.NeedVRAM, j.LearnedVRAM) // a believed low --vram doesn't shrink what others must leave it
 	if j.State == "running" {
 		if j.pastLease(time.Now()) {
 			return 0
 		}
-		if seen := j.peakVRAM * (1 + usage.SafetyMargin); j.peakVRAM > 0 && j.workSec > 300 && need > seen {
-			need = seen + (need-seen)*math.Pow(0.5, (j.workSec-300)/600)
+		if seen := j.peakVRAM * (1 + usage.SafetyMargin); j.peakVRAM > 0 && j.workSec > reserveSettle && need > seen {
+			need = seen + (need-seen)*math.Pow(0.5, (j.workSec-reserveSettle)/reserveHalfLife)
 		}
 	}
 	return math.Max(0, need-j.vramGB)

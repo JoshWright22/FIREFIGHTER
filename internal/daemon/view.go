@@ -125,7 +125,7 @@ func (d *Daemon) view(j *job) View {
 func (d *Daemon) viewWithDecision(j *job, now time.Time, decision Decision) View {
 	a := d.peek(j.Project, now)
 	v := View{ID: j.ID, Name: j.Name, Project: j.Project, State: j.State, Band: j.Band, Tier: tierOf(j.Ticket),
-		Declared: &Declared{RAMGB: j.RAMGB, VRAMGB: j.VRAMGB, Minutes: j.Minutes, Bid: j.Bid, Spot: j.Spot},
+		Declared: &Declared{RAMGB: j.RAMGB, VRAMGB: j.VRAMGB, CPUs: j.CPUs, Minutes: j.Minutes, Bid: j.Bid, Spot: j.Spot},
 		Budget:   round1(math.Max(-1e9, math.Min(1e9, a.Left(d.cfg, d.cfg.Allowance(j.Project))))), Pred: round1(j.PredMinutes),
 		GPU: j.GPU, NeedRAM: round1(j.NeedRAM), NeedVRAM: round1(j.NeedVRAM), Background: j.Background,
 		LearnedRAM: func() float64 {
@@ -351,6 +351,7 @@ func (d *Daemon) busyOutside() []string {
 type Declared struct {
 	RAMGB   float64 `json:"ram_gb"`
 	VRAMGB  float64 `json:"vram_gb"`
+	CPUs    int     `json:"cpus,omitempty"`
 	Minutes float64 `json:"minutes"`
 	Bid     int     `json:"bid"`
 	Spot    bool    `json:"spot,omitempty"`

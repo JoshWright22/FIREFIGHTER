@@ -191,10 +191,22 @@ func (d *Daemon) jobCPUs() float64 {
 	sum := 0.0
 	for _, j := range d.jobs {
 		if j.State == "running" || j.State == "granted" {
-			sum += math.Max(j.cpuNow, j.NeedCPU)
+			sum += d.cpuHeld(j)
 		}
 	}
 	return sum
+}
+
+// cpuHeld is the CPUs a granted or running job counts for: its claim until it has settled, then
+// what it measurably uses (its mean so far, or more now). A declaration it doesn't use holds no CPU.
+func (d *Daemon) cpuHeld(j *job) float64 {
+	if j.State != "running" || j.workSec < reserveSettle || !j.suspended.IsZero() {
+		if !j.suspended.IsZero() {
+			return 0
+		}
+		return math.Max(j.cpuNow, j.NeedCPU)
+	}
+	return math.Max(j.cpuNow, j.cpuSec/j.workSec)
 }
 
 // cpuRoom is how many CPUs jobs may plan on: those outside the human's reserve, oversubscribed by a

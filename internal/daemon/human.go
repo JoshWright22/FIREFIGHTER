@@ -221,14 +221,22 @@ func (d *Daemon) heldForHuman(j *job) bool {
 // with the jobs already running that passes what's outside the human's reserve (cpuRoom). A job
 // with no history claims nothing, and nothing waits while no other job runs.
 func (d *Daemon) cpuWhy(j *job) string {
+	if j.GPU && j.NeedCPU <= 2 {
+		return "" // GPU-bound: it waits on the GPU line, not for CPUs it barely uses (12/20)
+	}
 	used := d.jobCPUs()
 	if j.State == "running" || j.State == "granted" {
-		used -= math.Max(j.cpuNow, j.NeedCPU) // not itself
+		used -= d.cpuHeld(j) // not itself
 	}
 	if j.NeedCPU < 1 || used < 0.5 || used+j.NeedCPU <= d.cpuRoom() {
 		return ""
 	}
-	return fmt.Sprintf("usually keeps %.1f CPUs busy; jobs already running use %.1f of the %.0f outside the human's reserve", j.NeedCPU, used, d.cpuRoom()/1.25)
+	why := fmt.Sprintf("usually keeps %.1f CPUs busy; jobs already running use %.1f of the %.0f outside the human's reserve", j.NeedCPU, used, d.cpuRoom()/1.25)
+	if fits := math.Floor(d.cpuRoom() - used); j.CPUs > 0 && float64(j.CPUs) >= j.NeedCPU && fits >= 1 && fits < float64(j.CPUs) {
+		// Its own --cpus is the claim: fewer threads start now (they share the cores; no work is lost).
+		why += fmt.Sprintf("; would start now with --cpus %.0f (declared %d): firefighter amend %s --cpus %.0f", fits, j.CPUs, j.ID, fits)
+	}
+	return why
 }
 
 // wslCPUs is how many of the WSL VM's CPUs a job's Linux processes may use: what's outside the

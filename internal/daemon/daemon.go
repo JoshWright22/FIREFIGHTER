@@ -83,6 +83,7 @@ type Daemon struct {
 	netWasBusy     bool                     // a network job ran last tick
 	prevOpen       map[string]OpenJob       // running jobs the previous daemon granted, until re-registered
 	spawned        map[string]spawnedRunner // job id -> the runner the guard started for an agent
+	idleBackfill   bool                     // the CPU or GPU has sat idle with jobs waiting for idleBackfillAfter
 	storms         []sysinfo.Storm          // found by the last off-lock scan, handled in the step
 	stormAt        time.Time
 	stormNotes     []string

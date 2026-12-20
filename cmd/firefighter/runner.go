@@ -104,6 +104,9 @@ func turn(c *client.Client, t *policy.Ticket, argv []string, container string, q
 		}
 		if v.Declared != nil { // amended or re-bid while waiting: re-register with those
 			t.RAMGB, t.VRAMGB, t.Minutes, t.Bid, t.Spot = v.Declared.RAMGB, v.Declared.VRAMGB, v.Declared.Minutes, v.Declared.Bid, v.Declared.Spot
+			if v.Declared.CPUs > 0 {
+				t.CPUs = v.Declared.CPUs // its thread pools are capped to the amended count
+			}
 		}
 		nv, err := c.Get(t.ID, "waiting", 20)
 		if errors.Is(err, client.ErrNotFound) { // the daemon restarted: get back in line

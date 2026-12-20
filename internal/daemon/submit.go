@@ -323,8 +323,16 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 	t.NeedRAM = math.Max(t.RAMGB, h.PeakRAM*d.cfg.GPU.VRAMMargin)
 	t.LearnedRAM = 0
 	if h.RAM != nil && h.RAM.N > 0 {
+		learned := usage.PeakNeed(h.RAM, 0, 0)
 		t.NeedRAM = math.Max(0.1, usage.PeakNeed(h.RAM, t.RAMGB, 0)) // a known command: its history, not the default below
-		t.LearnedRAM = round1(usage.PeakNeed(h.RAM, 0, 0))
+		if h.RAM.Max() > 0 {
+			// Measured: what it really peaked at (with a margin) is the need, and a larger
+			// declaration is only a hint (Josh 12/20: "maximize the usage of all my memory, cpu and
+			// gpu" without input from him or agents; agent-loop-lab's jobs waited behind declared
+			// sizes their history said they never reach). The RAM ladder is the safety net.
+			t.NeedRAM = math.Max(0.1, learned)
+		}
+		t.LearnedRAM = round1(learned)
 	}
 	if t.RAMGB > 0 && t.NeedRAM > t.RAMGB && (h.RAM == nil || h.RAM.Min() <= t.RAMGB ||
 		(h.RAMMeasure < ramMeasureShared && t.RAMGB >= oldMeasureFloor*h.RAM.Min())) {
@@ -337,8 +345,11 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 	}
 	// What it can be throttled on is predicted from its past runs' means; unknown stays 0 (no claim).
 	t.NeedCPU, t.NeedDisk, t.NeedNet, t.PredGPU = usage.RateNeed(h.CPU, 0), 0, usage.RateNeed(h.Net, 0), usage.RateNeed(h.GPU, 0)
-	if t.CPUs > 0 {
-		t.NeedCPU = float64(t.CPUs) // declared: its thread pools are capped to it (firefighter run --cpus)
+	if t.CPUs > 0 && (h.CPU == nil || h.CPU.N == 0 || t.NeedCPU > float64(t.CPUs)) {
+		// Declared (--cpus caps its thread pools): the claim until its runs are measured, and never
+		// more than it; measured runs that kept fewer busy are what it claims (12/20: jobs declaring
+		// 8 CPUs that used 4 waited behind CPU that sat idle).
+		t.NeedCPU = float64(t.CPUs)
 	}
 	if h.Disk != nil && h.Disk.N >= usage.WarmRuns-1 {
 		t.NeedDisk = usage.PeakNeed(h.Disk, 0, 0)
@@ -376,6 +387,9 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 		t.NeedVRAM = math.Max(t.VRAMGB, h.PeakVRAM*d.cfg.GPU.VRAMMargin)
 		if h.VRAM != nil && h.VRAM.N > 0 {
 			t.NeedVRAM = usage.PeakNeed(h.VRAM, t.VRAMGB, 0)
+			if h.VRAM.Max() > 0 && !h.VRAMOOM {
+				t.NeedVRAM = usage.PeakNeed(h.VRAM, 0, 0) // measured: a larger declaration is a hint (see RAM)
+			}
 		}
 		t.LearnedVRAM = 0
 		if t.VRAMGB > 0 && t.NeedVRAM > t.VRAMGB && !h.VRAMOOM {

@@ -17,6 +17,8 @@ type UtilLog struct {
 	Idle    [60]float64 `json:"idle"`
 	Why     string      `json:"why,omitempty"` // the id of the first job waiting at the last idle sample
 	IdleNow bool        `json:"idle_now,omitempty"`
+	// IdleSince: when the current idle-with-jobs-waiting stretch began (zero while busy).
+	IdleSince time.Time `json:"idle_since,omitempty"`
 }
 
 func (u *UtilLog) add(now time.Time, dt float64, idle bool, why string) {
@@ -32,6 +34,12 @@ func (u *UtilLog) add(now time.Time, dt float64, idle bool, why string) {
 	}
 	u.Seen[m%60] += dt
 	u.IdleNow = idle
+	switch {
+	case !idle:
+		u.IdleSince = time.Time{}
+	case u.IdleSince.IsZero():
+		u.IdleSince = now
+	}
 	if idle {
 		u.Idle[m%60] += dt
 		u.Why = why
@@ -90,6 +98,21 @@ func (d *Daemon) sampleUtil(now time.Time, dt float64) {
 	log("gpu", gpuWait != nil && len(d.snap.GPUs) > 0 && (gpuJobs == 0 || d.snap.GPUUtil() < 50), gpuWait)
 	log("cpu", cpuWait != nil && cpuFree >= 2, cpuWait)
 	log("net", netWait != nil && (d.netCap <= 0 || d.snap.NetMbps < 0.3*d.netCap), netWait)
+	d.idleBackfill = d.idleFor("gpu", now) >= idleBackfillAfter || d.idleFor("cpu", now) >= idleBackfillAfter
+}
+
+// idleBackfillAfter: once the CPU or GPU has sat idle this long with jobs waiting, running jobs that
+// have settled reserve no RAM beyond what they hold, so the next job that fits the RAM really free
+// starts (12/20: CPU idle 37 of 60 minutes behind reservations). If one of them grows after all,
+// the RAM ladder suspends the newest job first, and the human's reserve is never touched.
+const idleBackfillAfter = 2 * time.Minute
+
+// idleFor is how long resource k has sat idle with jobs waiting, right now.
+func (d *Daemon) idleFor(k string, now time.Time) time.Duration {
+	if u := d.st.Util[k]; u != nil && u.IdleNow && !u.IdleSince.IsZero() {
+		return now.Sub(u.IdleSince)
+	}
+	return 0
 }
 
 // utilLines are status's "idle with work waiting" lines (none when nothing sat idle).

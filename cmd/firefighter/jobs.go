@@ -173,10 +173,11 @@ func amend(args []string) error {
 	ram := fs.Float64("ram", 0, "peak RAM GB")
 	vram := fs.Float64("vram", 0, "peak VRAM GB")
 	minutes := fs.Float64("minutes", 0, "runtime estimate (lease)")
+	cpus := fs.Int("cpus", 0, "CPU threads it may use")
 	urgent := fs.Bool("urgent", false, "the human is waiting on the result")
 	force := fs.Bool("force", false, "another project's job")
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return errors.New("usage: firefighter amend <id> [--ram GB] [--vram GB] [--minutes N] [--urgent]")
+		return errors.New("usage: firefighter amend <id> [--ram GB] [--vram GB] [--cpus N] [--minutes N] [--urgent]")
 	}
 	id := args[0]
 	if err := fs.Parse(args[1:]); err != nil {
@@ -186,7 +187,7 @@ func amend(args []string) error {
 	if err != nil {
 		return err
 	}
-	v, err := c.Act(id, "amend", daemon.Act{RAMGB: *ram, VRAMGB: *vram, Minutes: *minutes, Urgent: *urgent, Project: callerProject(), Force: *force})
+	v, err := c.Act(id, "amend", daemon.Act{RAMGB: *ram, VRAMGB: *vram, CPUs: *cpus, Minutes: *minutes, Urgent: *urgent, Project: callerProject(), Force: *force})
 	if err == nil {
 		ui.Say(ui.Ivory, "%s: amended, #%d, on %s %s", v.Name, v.Position, daemon.Approx(v.ETA), v.Why)
 	}

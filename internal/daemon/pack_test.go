@@ -1,0 +1,121 @@
+package daemon
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/JoshWright22/firefighter/internal/policy"
+)
+
+// 12/20 (agent-loop-lab; Josh: "firefighter should without having any input from me or agents
+// maximize the usage of all my memory, cpu and gpu"): CPU sat idle 37 of 60 minutes and the GPU
+// idled while jobs waited behind declared sizes their history said they never reach.
+
+func TestDeclaredCPUsAreAHintOnceMeasured(t *testing.T) {
+	d := testDaemon(t)
+	tk := policy.Ticket{Project: "p", CmdHash: "bench", CPUs: 8, Minutes: 10}
+	d.fillNeeds(&tk)
+	if tk.NeedCPU != 8 {
+		t.Fatalf("no history: the declared 8 CPUs are the claim, got %.1f", tk.NeedCPU)
+	}
+	d.finishRun("bench", false, 2, 0, 4.2, 0, 0, false)
+	d.fillNeeds(&tk)
+	if tk.NeedCPU < 4 || tk.NeedCPU > 4.5 {
+		t.Fatalf("measured 4.2: that is the claim, not the declared 8 (got %.1f)", tk.NeedCPU)
+	}
+}
+
+func TestRunningJobsCountMeasuredCPU(t *testing.T) {
+	d := testDaemon(t)
+	j := d.addRunning("screen", 2, time.Now().Add(-10*time.Minute))
+	j.GPU, j.NeedCPU = false, 8.5
+	j.workSec, j.cpuSec, j.cpuNow = 30, 30, 1
+	if got := d.cpuHeld(j); got != 8.5 {
+		t.Fatalf("starting up: its claim counts (8.5), got %.1f", got)
+	}
+	j.workSec, j.cpuSec = 600, 1200 // a mean of 2 CPUs
+	if got := d.cpuHeld(j); got != 2 {
+		t.Fatalf("settled: what it measurably uses (2), got %.1f", got)
+	}
+	j.cpuNow = 6
+	if got := d.cpuHeld(j); got != 6 {
+		t.Fatalf("busier now than its mean: now counts (6), got %.1f", got)
+	}
+	j.suspended = time.Now()
+	if got := d.cpuHeld(j); got != 0 {
+		t.Fatalf("suspended: no CPU, got %.1f", got)
+	}
+}
+
+func TestGPUJobDoesntWaitOnTheCPULine(t *testing.T) {
+	d := testDaemon(t)
+	busy := d.addRunning("cpu hog", 1, time.Now().Add(-time.Minute))
+	busy.GPU, busy.NeedCPU, busy.cpuNow = false, 40, 40
+	g := d.addWaiting("lgbm2 gpu", 1, 10, time.Minute)
+	g.NeedCPU = 1
+	if why := d.cpuWhy(g); why != "" {
+		t.Fatalf("a GPU job using ~1 CPU waits on the GPU line only: %q", why)
+	}
+	c := d.addWaiting("cpu job", 1, 10, time.Minute)
+	c.GPU, c.NeedCPU = false, 4
+	if why := d.cpuWhy(c); why == "" {
+		t.Fatal("a CPU job still waits for CPUs")
+	}
+}
+
+func TestCPUWaitSuggestsFewerThreads(t *testing.T) {
+	d := testDaemon(t)
+	room := d.cpuRoom()
+	busy := d.addRunning("other", 1, time.Now().Add(-time.Minute))
+	busy.GPU, busy.NeedCPU, busy.cpuNow = false, room-3, room-3
+	c := d.addWaiting("bench", 1, 10, time.Minute)
+	c.GPU, c.CPUs, c.NeedCPU = false, 8, 8
+	why := d.cpuWhy(c)
+	if !strings.Contains(why, "would start now with --cpus 3 (declared 8): firefighter amend "+c.ID+" --cpus 3") {
+		t.Fatalf("the do-line names the --cpus that fits: %q", why)
+	}
+}
+
+func TestMeasuredRAMBeatsALargerDeclaration(t *testing.T) {
+	d := testDaemon(t)
+	d.finishRun("lgbm2", true, 3.0, 2.0, 1, 50, 0, false)
+	tk := policy.Ticket{Project: "p", CmdHash: "lgbm2", GPU: true, RAMGB: 5, VRAMGB: 6, Minutes: 20}
+	d.fillNeeds(&tk)
+	if tk.NeedRAM > 3.0*1.25 {
+		t.Fatalf("one run peaked at 3 GB: need %.2f, want ~3.6, not the declared 5", tk.NeedRAM)
+	}
+	if tk.NeedVRAM > 2.0*1.25 {
+		t.Fatalf("one run peaked at 2 GB VRAM: need %.2f, want ~2.4, not the declared 6", tk.NeedVRAM)
+	}
+}
+
+func TestIdleMachineDropsSettledReservations(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	r := d.addRunning("screen", 8, now.Add(-10*time.Minute))
+	r.ramGB, r.peakRAM, r.workSec = 3, 3, reserveSettle+30 // settled at 3 of its 8 GB, still decaying
+	fresh := d.addRunning("just started", 4, now)
+	fresh.ramGB, fresh.workSec = 0.5, 10
+	if d.reservedRAM(r) < 1 {
+		t.Fatalf("busy machine: its unused request still decays (%.2f GB reserved)", d.reservedRAM(r))
+	}
+	// The GPU sits idle with a job waiting for longer than idleBackfillAfter.
+	w := d.addWaiting("lgbm2", 3.9, 20, time.Minute)
+	d.sampleUtil(now.Add(-idleBackfillAfter-time.Second), 1)
+	d.sampleUtil(now, 1)
+	if !d.idleBackfill {
+		t.Fatal("GPU idle with a job waiting past idleBackfillAfter: backfill on")
+	}
+	if got := d.reservedRAM(r); got != 0 {
+		t.Fatalf("settled job: only what it holds counts while the machine idles, got %.2f", got)
+	}
+	if got := d.reservedRAM(fresh); got < 3.4 {
+		t.Fatalf("a job still starting keeps its reservation, got %.2f", got)
+	}
+	w.State = "running" // nothing waits now: the next sample turns it off
+	d.sampleUtil(now.Add(time.Second), 1)
+	if d.idleBackfill {
+		t.Fatal("no job waiting: backfill off")
+	}
+}

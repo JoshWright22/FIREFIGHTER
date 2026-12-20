@@ -29,6 +29,7 @@ type Act struct {
 	// amend: new declarations for a waiting job (0 = unchanged).
 	RAMGB  float64 `json:"ram_gb,omitempty"`
 	VRAMGB float64 `json:"vram_gb,omitempty"`
+	CPUs   int     `json:"cpus,omitempty"`
 	Urgent bool    `json:"urgent,omitempty"`
 }
 
@@ -181,8 +182,8 @@ func (d *Daemon) act(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusConflict, "job "+id+" is "+j.State+"; amend only changes a waiting job")
 			return
 		}
-		if a.RAMGB < 0 || a.VRAMGB < 0 || a.Minutes < 0 || (d.cfg.Ladder.MaxLeaseMinutes > 0 && a.Minutes > d.cfg.Ladder.MaxLeaseMinutes) || (a.VRAMGB > 0 && !j.GPU) {
-			fail(w, 400, "amend: --ram/--vram in GB (--vram only for a GPU job), --minutes up to the longest lease")
+		if a.RAMGB < 0 || a.VRAMGB < 0 || a.CPUs < 0 || a.Minutes < 0 || (d.cfg.Ladder.MaxLeaseMinutes > 0 && a.Minutes > d.cfg.Ladder.MaxLeaseMinutes) || (a.VRAMGB > 0 && !j.GPU) {
+			fail(w, 400, "amend: --ram/--vram in GB (--vram only for a GPU job), --cpus, --minutes up to the longest lease")
 			return
 		}
 		var changed []string
@@ -193,6 +194,10 @@ func (d *Daemon) act(w http.ResponseWriter, r *http.Request) {
 		if a.VRAMGB > 0 {
 			changed = append(changed, fmt.Sprintf("vram %.1f -> %.1f GB", j.VRAMGB, a.VRAMGB))
 			j.VRAMGB = a.VRAMGB
+		}
+		if a.CPUs > 0 {
+			changed = append(changed, fmt.Sprintf("cpus %d -> %d", j.CPUs, a.CPUs))
+			j.CPUs = a.CPUs
 		}
 		if a.Minutes > 3 && j.Quick {
 			a.Minutes = 3 // a quick look stays one
@@ -207,7 +212,7 @@ func (d *Daemon) act(w http.ResponseWriter, r *http.Request) {
 			j.Band = policy.BandFor(j.Ticket, d.account(j.Project, now).Left(d.cfg, d.cfg.Allowance(j.Project)) > 0)
 		}
 		if len(changed) == 0 {
-			fail(w, 400, "amend: nothing to change (--ram, --vram, --minutes, --urgent)")
+			fail(w, 400, "amend: nothing to change (--ram, --vram, --cpus, --minutes, --urgent)")
 			return
 		}
 		d.fillNeeds(j.Ticket)
