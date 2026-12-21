@@ -198,16 +198,6 @@ func daemonCmd(args []string) error {
 			return err
 		}
 	}
-	if runtime.GOOS == "windows" && os.Getenv("FIREFIGHTER_OUTSIDE") != "1" && sysinfo.InJob(os.Getpid()) {
-		// Inside the Job Object of whoever started it (an agent's shell, a runner, a client of an older
-		// version): it would die with that job, and every runner it starts with it (12/20). Start
-		// outside through WMI and leave, before taking the guard's lock.
-		if exe, err := os.Executable(); err == nil {
-			if err := client.StartDaemonOutside(exe, nil); err == nil {
-				return nil
-			}
-		}
-	}
 	restarted := os.Getenv("FIREFIGHTER_RESTART") == "1" // started by the version before it, which is on its way out
 	for i := 0; restarted && i < 75; i++ {
 		if c, err := client.Connect0(); err != nil || c == nil {
@@ -220,6 +210,16 @@ func daemonCmd(args []string) error {
 		// crash-loop when a CLI call already started the daemon on demand.
 		ui.Note("the guard is already running")
 		return nil
+	}
+	if runtime.GOOS == "windows" && os.Getenv("FIREFIGHTER_OUTSIDE") != "1" && sysinfo.InJob(os.Getpid()) {
+		// Inside the Job Object of whoever started it (an agent's shell, a runner, a client of an older
+		// version): it would die with that job, and every runner it starts with it (12/20). Start
+		// outside through WMI and leave, before taking the guard's lock.
+		if exe, err := os.Executable(); err == nil {
+			if err := client.StartDaemonOutside(exe, nil); err == nil {
+				return nil
+			}
+		}
 	}
 	if sysinfo.Elevated() && os.Getenv("FIREFIGHTER_ALLOW_ELEVATED") != "1" {
 		// Any agent of this user can read the token and write firefighter.toml: an elevated daemon
