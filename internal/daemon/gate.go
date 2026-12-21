@@ -165,7 +165,7 @@ func (d *Daemon) gateResources(j *job, ctx *admitCtx) Decision {
 		if decision.Kind != blockNone {
 			return decision
 		}
-	} else if head.Kind != blockNone && !passesHead(j, *head) && j.NeedRAM > smallRAMJob {
+	} else if head.Kind != blockNone && !passesHead(j, *head) && (j.NeedRAM > smallRAMJob || head.headPrio > policy.Priority(j.Ticket)) {
 		return backfillHold("RAM", *head)
 	}
 	if why := d.storageWhy(j); why != "" {
@@ -180,7 +180,7 @@ func (d *Daemon) gateResources(j *job, ctx *admitCtx) Decision {
 	// programs the CPU first and busy jobs share theirs. cpuWhy still explains a crowded CPU.
 	if hold := d.ramGate(j, ctx, overdue); hold.Kind != blockNone {
 		ctx.ramBlocked = true
-		if overdue && head.Kind == blockNone {
+		if (overdue || outranks(j)) && head.Kind == blockNone {
 			d.makeHead(&hold, j, ctx, blockRAM, head)
 		}
 		return hold
@@ -249,7 +249,7 @@ func (d *Daemon) gpuGate(j *job, ctx *admitCtx, ramHead Decision) Decision {
 		// waited order.max_wait_minutes. Before that, any job that fits starts beside it (Josh
 		// 11/22: a 3 GB job waited behind an 8.5 GB one that couldn't start).
 		overdue := ctx.now.Sub(j.Created).Minutes() >= d.cfg.Order.MaxWaitMinutes
-		if _, exists := ctx.vramHeads[card]; !exists && overdue {
+		if _, exists := ctx.vramHeads[card]; !exists && (overdue || outranks(j)) {
 			var h Decision
 			if d.makeHead(&hold, j, ctx, blockVRAM, &h) {
 				if ctx.vramHeads == nil {
@@ -331,6 +331,11 @@ func (d *Daemon) makeHead(hold *Decision, j *job, ctx *admitCtx, kind BlockKind,
 		return false
 	}
 	start, ok := d.expectedStart(j, ctx, kind)
+	if waited := ctx.now.Sub(j.Created).Minutes(); waited < d.cfg.Order.MaxWaitMinutes && (!ok || start > headSoonMinutes) {
+		// A high bid reserves at once, but only room that frees soon (12/20 17:13: a bid-8 gate
+		// lost every freed GB to bid-5 backfill); one further off lets jobs that fit run meanwhile.
+		return false
+	}
 	if !ok {
 		// Unknown start: nothing reserved, so jobs that fit keep the machine busy, until the job
 		// has waited twice order.max_wait_minutes; then it holds the resource and only short jobs
@@ -404,3 +409,11 @@ func (d *Daemon) withinReach(j *job, ctx *admitCtx, kind BlockKind, card int) bo
 	}
 	return true
 }
+
+// outranks: a job bid above normal reserves its room as soon as it is the next of its kind and that
+// room frees soon, not only once overdue: jobs of lower bid backfill only if they end first.
+func outranks(j *job) bool { return policy.Priority(j.Ticket) > policy.BidNormal }
+
+// headSoonMinutes: how soon (minutes) the room a high-bid job waits for must free for it to be
+// reserved before it is overdue.
+const headSoonMinutes = 20.0

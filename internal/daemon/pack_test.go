@@ -271,3 +271,32 @@ func TestPressureSlowsJobsBeforeStoppingThem(t *testing.T) {
 		t.Fatalf("the human's window hung: suspended, got held %q", j.held)
 	}
 }
+
+// 12/20 17:13: a bid-8 gate (#1, ~7.5 GB) never started: every GB that freed went to bid-5
+// backfill. A job bid above normal reserves its room once it frees soon: lower bids backfill only
+// if they end first, small ones included.
+func TestHighBidHeadReservesRoomThatFreesSoon(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	d.snap.RAMAvailGB = d.ramFloor() + 4 // 4 GB free for jobs
+	run := d.addRunning("screen", 6, now.Add(-50*time.Minute))
+	run.ramGB, run.GPU, run.Minutes = 6, false, 60 // its lease ends in ~10 min, freeing 6 GB
+	gate := d.addWaiting("gate", 7.5, 30, time.Minute)
+	gate.GPU, gate.Bid = false, 8
+	long := d.addWaiting("long screen", 3, 60, time.Minute)
+	long.GPU = false
+	small := d.addWaiting("small long", 1.5, 60, time.Minute)
+	small.GPU = false
+	quick := d.addWaiting("quick", 2, 5, time.Minute)
+	quick.GPU = false
+	d.admit(now)
+	if gate.State != "waiting" {
+		t.Fatalf("gate can't fit yet: %s", gate.State)
+	}
+	if long.State != "waiting" || small.State != "waiting" {
+		t.Fatalf("lower bids that outlast the gate's start wait: long %s, small %s (%s)", long.State, small.State, d.blocker(small))
+	}
+	if quick.State != "granted" {
+		t.Fatalf("a job that ends before the gate starts backfills: %s", d.blocker(quick))
+	}
+}
