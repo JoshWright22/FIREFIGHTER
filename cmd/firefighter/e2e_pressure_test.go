@@ -58,14 +58,15 @@ func TestRAMPressureSuspendsOrCheckpoints(t *testing.T) {
 	}
 	e.setFake(map[string]any{"idle": 9999.0, "foreground": "", "ram_avail_gb": floor - 0.3})
 	if runtime.GOOS == "windows" {
-		eventually(t, "suspended and its RAM freed", 20*time.Second, func() bool { return strings.Contains(e.log(), "suspending it freed") })
-		if out, _ := e.ff("status"); !strings.Contains(out, "suspended, not stopped") {
-			t.Fatalf("status doesn't say the job is suspended:\n%s", out)
+		// Slowed, not stopped (Josh 12/20): its working set is capped and it keeps running.
+		eventually(t, "slowed by a working-set cap", 20*time.Second, func() bool { return strings.Contains(e.log(), "slowed, not stopped") })
+		if out, _ := e.ff("status"); !strings.Contains(out, "slowed") {
+			t.Fatalf("status doesn't count the slowed job:\n%s", out)
 		}
 		before := readFile(log)
 		time.Sleep(2 * time.Second)
-		if readFile(log) != before || strings.Contains(before, "checkpointed") {
-			t.Fatalf("a suspended job kept running or was told to exit:\n%s", readFile(log))
+		if readFile(log) == before || strings.Contains(e.log(), "evictee: suspended") || strings.Contains(before, "checkpointed") {
+			t.Fatalf("a slowed job must keep running, not be suspended or told to exit:\n%s\n%s", readFile(log), e.log())
 		}
 	} else {
 		eventually(t, "checkpoint", 20*time.Second, func() bool { return strings.Contains(readFile(log), "checkpointed") })
@@ -78,8 +79,8 @@ func TestRAMPressureSuspendsOrCheckpoints(t *testing.T) {
 			t.Fatalf("job didn't finish:\n%s\n%s", readFile(log), out)
 		}
 		if runtime.GOOS == "windows" {
-			if strings.Contains(out, "back in line") || !strings.Contains(out, "suspended 1 time(s)") || strings.Contains(e.log(), "killed") {
-				t.Fatalf("a suspended job should resume where it stopped, and its receipt should say so:\n%s\n%s", out, e.log())
+			if strings.Contains(out, "back in line") || strings.Contains(e.log(), "killed") {
+				t.Fatalf("a slowed job should run to its end, never requeued or killed:\n%s\n%s", out, e.log())
 			}
 		} else if !strings.Contains(out, "back in line") || !strings.Contains(out, "floor kept for the human") {
 			t.Fatalf("evicted job should be told why and requeue:\n%s", out)

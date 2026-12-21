@@ -545,7 +545,12 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 			need = 1
 			why = fmt.Sprintf("Windows is paging (%.0f pages read/s from disk with %.1f GB free)", d.pageRate, avail)
 		}
-		// 2a. Slow it, don't stop it (Josh 12/20: "it shouldn't be stopping what an agent is trying to
+		// 2a. A job already frozen (for a game) gives its RAM first: moving it out stops nothing more.
+		if v := d.frozenVictim(); v != nil && sysinfo.CanTrim {
+			d.hold(v, "ram", why, now)
+			return
+		}
+		// 2b. Slow it, don't stop it (Josh 12/20: "it shouldn't be stopping what an agent is trying to
 		// do"): cap the job's working set, so Windows pages the job's own memory, not the human's.
 		if !critical && !stalled && sysinfo.CanTrim {
 			if v := d.squeezeVictim(now); v != nil {
@@ -553,7 +558,7 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 				return
 			}
 		}
-		// 2b. Suspend: RAM critical, or the human's own window has stopped responding.
+		// 2c. Suspend: RAM critical, or the human's own window has stopped responding.
 		if v := d.ramVictim(need); v != nil && sysinfo.CanTrim && (critical || stalled) {
 			if stalled {
 				why += "; the human's window stopped responding"
@@ -806,4 +811,19 @@ func (d *Daemon) pressureLines(now time.Time) []string {
 		return nil
 	}
 	return []string{fmt.Sprintf("last hour: %d job(s) slowed (working set capped), %d suspended (only for critical RAM or a stalled window)", len(d.squeezeLog), len(d.holdLog))}
+}
+
+// frozenVictim: a job already suspended (for a game) whose RAM hasn't been moved out yet, the most
+// RAM first: trimming it costs it nothing more.
+func (d *Daemon) frozenVictim() *job {
+	var best *job
+	for _, j := range d.running() {
+		if j.suspended.IsZero() || j.held == "ram" || j.trimFailed || j.container != "" || j.ramGB < minHoldRAM || !j.killedAt.IsZero() {
+			continue
+		}
+		if best == nil || j.ramGB > best.ramGB {
+			best = j
+		}
+	}
+	return best
 }
