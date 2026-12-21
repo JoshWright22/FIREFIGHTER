@@ -38,10 +38,11 @@ func TestDamagedStateIsSetAside(t *testing.T) {
 	}
 }
 
-// A reply that can't be encoded is a 500, not a 200 with half a body.
+// A reply that can't be encoded is a 500, not a 200 with half a body. (A NaN no longer is one: it is
+// sent as 0, TestReplyWithANaNStillAnswers.)
 func TestReplyEncodeErrorIs500(t *testing.T) {
 	w := httptest.NewRecorder()
-	reply(w, map[string]any{"x": math.NaN()})
+	reply(w, map[string]any{"x": make(chan int)})
 	if w.Code != 500 {
 		t.Fatalf("code %d, body %q", w.Code, w.Body.String())
 	}
