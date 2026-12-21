@@ -173,7 +173,16 @@ func (d *Daemon) humanCPULoad() float64 {
 }
 
 // gpuHeld: the human's current state reserves the whole GPU (pause_gpu).
-func (d *Daemon) gpuHeld() bool { return d.cfg.ReserveFor(d.user).PauseGPU }
+func (d *Daemon) gpuHeld() bool {
+	// In a game, GPU jobs keep running at idle GPU priority beside it, with the game's VRAM reserve
+	// kept free, unless gpu.hold_in_game (Josh 12/20 19:05, in a game with 16 jobs held: "keep
+	// working"; "firefighter shouldnt stop things from running it should just stop them from lagging
+	// my computer").
+	if d.user == "game" && !d.cfg.GPU.HoldInGame {
+		return false
+	}
+	return d.cfg.ReserveFor(d.user).PauseGPU
+}
 
 // enforceCPU keeps jobs on the highest-numbered CPUs, leaving the reserve idle for the human
 // (PerfIso: a resized idle-core buffer protects latency where priority and rate caps don't).

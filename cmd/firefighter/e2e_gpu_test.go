@@ -68,6 +68,7 @@ func TestVRAMAdmission(t *testing.T) {
 func TestGamePausesGPUJobAndResumes(t *testing.T) {
 	e := newEnv(t, map[string]any{"gpus": []map[string]any{{"index": 0, "name": "Fake", "vram_gb": 16}}})
 	e.ff("config", "set", "reserve.game_cool_seconds", "1")
+	e.ff("config", "set", "gpu.hold_in_game", "true") // the hold is opt-in since 12/20
 	log := filepath.Join(e.home, "pausable.txt")
 	id := e.detach("pausable:30:"+log, "--gpu", "--minutes", "1")
 	eventually(t, "job running", 15*time.Second, func() bool { return exists(log) || strings.Contains(e.mustWaitState(id), "running") })

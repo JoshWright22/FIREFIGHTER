@@ -40,8 +40,8 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 		{"back-off", blockBackoff, "tries again in", 3, func(d *Daemon, j *job, now time.Time) {
 			d.backoff = map[string]backoff{j.ID: {n: 3, at: now.Add(-time.Minute), why: "RAM"}}
 		}},
-		{"human gaming", blockHuman, "the human needs the GPU", -1, func(d *Daemon, _ *job, _ time.Time) {
-			d.user = "game"
+		{"human gaming (gpu.hold_in_game)", blockHuman, "the human needs the GPU", -1, func(d *Daemon, _ *job, _ time.Time) {
+			d.user, d.cfg.GPU.HoldInGame = "game", true
 		}},
 		{"wait for human to leave", blockHuman, "starts while the human is away", -1, func(d *Daemon, j *job, _ time.Time) {
 			j.NeedVRAM = 16

@@ -328,3 +328,24 @@ func TestCommitNearItsCurrentLimitWhilePaging(t *testing.T) {
 		t.Fatalf("status warns: %q", n)
 	}
 }
+
+// Josh 12/20 19:05, in a game with 16 GPU jobs held: "keep working". In a game GPU jobs are granted
+// (idle GPU priority, the game's VRAM reserve kept free) unless gpu.hold_in_game.
+func TestGameDoesntHoldGPUJobs(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	d.user = "game"
+	d.cfg.Reserve.Game.PauseGPU = true
+	j := d.addWaiting("strela gate", 2, 20, time.Minute)
+	j.NeedVRAM = 4.4
+	d.admit(now)
+	if j.State != "granted" {
+		t.Fatalf("in a game a GPU job runs beside it: %s", d.blocker(j))
+	}
+	d.cfg.GPU.HoldInGame = true
+	k := d.addWaiting("held", 2, 20, time.Minute)
+	d.admit(now)
+	if k.State != "waiting" || !strings.Contains(d.blocker(k), "the human needs the GPU") {
+		t.Fatalf("gpu.hold_in_game restores the hold: %s %s", k.State, d.blocker(k))
+	}
+}

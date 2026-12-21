@@ -66,6 +66,9 @@ type Config struct {
 		// default (Josh 12/20: "it shouldn't be stopping what an agent is trying to do"): it keeps
 		// running at idle GPU scheduling priority, so the game's work goes first.
 		SuspendInGame bool `toml:"suspend_in_game"`
+		// HoldInGame: in a game, hold GPU jobs (no new grants, running ones asked to pause) as
+		// reserve.game.pause_gpu says. Off by default (Josh 12/20): they run at idle GPU priority.
+		HoldInGame bool `toml:"hold_in_game"`
 	} `toml:"gpu"`
 
 	Reserve struct {

@@ -48,7 +48,7 @@ func (d *Daemon) harvester(now time.Time) {
 		return
 	}
 	d.harvestBooks(now)
-	busy := d.gpuHeld()
+	busy := d.gpuHeld() || d.user == "game" // the idle harvester never runs beside a game
 	for _, j := range d.jobs {
 		busy = busy || (j.GPU && j.State != "done")
 	}
