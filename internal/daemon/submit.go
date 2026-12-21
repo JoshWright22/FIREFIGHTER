@@ -265,6 +265,9 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	if reclaim {
 		// A restart doesn't hand a job a fresh network turn (12/17: one past its downloads held it again).
 		j.workBefore, j.netDone = prev.WorkSec, prev.NetDone
+		if t.Started.Equal(prev.Started) {
+			j.pausedTotal = time.Duration(prev.PausedSec * float64(time.Second)) // its pauses still don't count against its lease
+		}
 	}
 	if req.Running && !reclaim {
 		// Work started outside the queue and brought in: priced and placed like any adopted

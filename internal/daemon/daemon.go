@@ -239,7 +239,12 @@ func (d *Daemon) openJobs(now time.Time) map[string]OpenJob {
 	}
 	for id, j := range d.jobs {
 		if j.State == "running" && !j.adopted && j.ClientPID > 1 {
-			open[id] = OpenJob{Client: j.ClientPID, ClientAt: j.clientAt, Seen: now, WorkSec: j.workBefore + j.workSec, NetDone: j.netDone, Started: j.Started}
+			paused := j.pausedTotal
+			if !j.pausedAt.IsZero() {
+				paused += now.Sub(j.pausedAt) // paused right now: the next guard resumes it
+			}
+			open[id] = OpenJob{Client: j.ClientPID, ClientAt: j.clientAt, Seen: now, WorkSec: j.workBefore + j.workSec, NetDone: j.netDone,
+				Started: j.Started, PausedSec: paused.Seconds()}
 		}
 	}
 	return open
