@@ -696,15 +696,18 @@ const heldRoomFor = 5 * time.Minute
 // Past commitPressureFor, the job holding the most is asked to save and exit (it's requeued),
 // suspended ones first, one every commitActEvery.
 func (d *Daemon) commitPressure(now time.Time) {
-	room := d.snap.CommitRoomGB()
-	low := room >= 0 && d.cfg.Reserve.CommitFreeGB > 0 && room < d.cfg.Reserve.CommitFreeGB
+	why, low := d.commitTight()
 	d.commitLow = since(d.commitLow, low, now)
 	if !low || now.Sub(d.commitLow) < commitPressureFor || now.Sub(d.commitActAt) < commitActEvery {
 		return
 	}
 	var v *job
 	for _, j := range d.running() {
-		if !j.killedAt.IsZero() || !j.checkpoint.IsZero() || j.ramGB+j.heldRAM < minHoldRAM {
+		if !j.killedAt.IsZero() || !j.checkpoint.IsZero() {
+			continue
+		}
+		j.commitGB = math.Max(sysinfo.PrivateGB(d.members(j)), math.Max(j.ramGB, j.heldRAM)) // commit is at least what it holds or held
+		if j.commitGB < minHoldRAM {
 			continue
 		}
 		if v == nil || commitBefore(j, v) {
@@ -715,7 +718,35 @@ func (d *Daemon) commitPressure(now time.Time) {
 		return
 	}
 	d.commitActAt = now
-	d.requestCheckpoint(v, now, fmt.Sprintf("Windows commit is nearly used up (%.1f GB left with the page file at its largest, under %.0f GB): suspending frees RAM, not commit", room, d.cfg.Reserve.CommitFreeGB))
+	d.requestCheckpoint(v, now, fmt.Sprintf("%s; it holds %.1f GB of commit (suspending frees RAM, not commit): saved and requeued", why, v.commitGB))
+}
+
+// commitTight: Windows commit is nearly used up. Either beyond what the page file can ever give
+// (reserve.commit_free_gb), or (12/20 18:50: 54.3 of 55.1 GB while the human gamed and Windows paged
+// 6,681 pages/s, a suspended job holding 8 GB) near its current limit while RAM is short or Windows
+// pages: growing the page file then is what stalls the human's programs.
+func (d *Daemon) commitTight() (string, bool) {
+	free := d.cfg.Reserve.CommitFreeGB
+	if free <= 0 || d.snap.CommitLimitGB <= 0 {
+		return "", false
+	}
+	if room := d.snap.CommitRoomGB(); room < free {
+		return fmt.Sprintf("Windows commit is nearly used up (%.1f GB left with the page file at its largest)", room), true
+	}
+	cur := d.snap.CommitLimitGB - d.snap.CommitUsedGB
+	if cur < math.Max(free, 0.05*d.snap.CommitLimitGB) && (d.paging() || d.snap.RAMAvailGB < d.ramFloor()) {
+		return fmt.Sprintf("Windows commit is at %.1f of %.1f GB while RAM is short", d.snap.CommitUsedGB, d.snap.CommitLimitGB), true
+	}
+	return "", false
+}
+
+// members lists a job's live process ids.
+func (d *Daemon) members(j *job) []int {
+	pids := make([]int, 0, len(j.pids))
+	for p := range j.pids {
+		pids = append(pids, p)
+	}
+	return pids
 }
 
 // commitBefore orders commit victims: suspended jobs (stalled anyway) before running ones, then the
@@ -728,7 +759,7 @@ func commitBefore(a, b *job) bool {
 	if a.Band != b.Band {
 		return a.Band > b.Band
 	}
-	return math.Max(a.ramGB, a.heldRAM) > math.Max(b.ramGB, b.heldRAM)
+	return math.Max(a.commitGB, math.Max(a.ramGB, a.heldRAM)) > math.Max(b.commitGB, math.Max(b.ramGB, b.heldRAM))
 }
 
 const (
@@ -807,10 +838,14 @@ func (d *Daemon) pressureLines(now time.Time) []string {
 		return ts[:k]
 	}
 	d.holdLog, d.squeezeLog = trim(d.holdLog), trim(d.squeezeLog)
-	if len(d.holdLog) == 0 && len(d.squeezeLog) == 0 {
-		return nil
+	var out []string
+	if why, low := d.commitTight(); low {
+		out = append(out, why+": the job holding the most commit is asked to save and exit (requeued)")
 	}
-	return []string{fmt.Sprintf("last hour: %d job(s) slowed (working set capped), %d suspended (only for critical RAM or a stalled window)", len(d.squeezeLog), len(d.holdLog))}
+	if len(d.holdLog) > 0 || len(d.squeezeLog) > 0 {
+		out = append(out, fmt.Sprintf("last hour: %d job(s) slowed (working set capped), %d suspended (only for critical RAM or a stalled window)", len(d.squeezeLog), len(d.holdLog)))
+	}
+	return out
 }
 
 // frozenVictim: a job already suspended (for a game) whose RAM hasn't been moved out yet, the most

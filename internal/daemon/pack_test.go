@@ -300,3 +300,31 @@ func TestHighBidHeadReservesRoomThatFreesSoon(t *testing.T) {
 		t.Fatalf("a job that ends before the gate starts backfills: %s", d.blocker(quick))
 	}
 }
+
+// 12/20 18:50: commit 54.3 of 55.1 GB while the human gamed and Windows paged 6,681 pages/s; a job
+// suspended for RAM held 8 GB of commit for 19 minutes. With the page file allowed to grow, room
+// "at its largest" looked fine. Near the current limit with paging, the suspended job is asked to
+// save and exit.
+func TestCommitNearItsCurrentLimitWhilePaging(t *testing.T) {
+	d := testDaemon(t)
+	now := time.Now()
+	d.cfg.Reserve.CommitFreeGB = 3
+	d.snap.CommitLimitGB, d.snap.CommitMaxGB, d.snap.CommitUsedGB = 55.1, 120, 54.3
+	sus := d.addRunning("speed s9 diag", 2.7, now.Add(-20*time.Minute))
+	sus.ramGB, sus.heldRAM, sus.held, sus.heldAt, sus.suspended = 0, 8, "ram", now.Add(-19*time.Minute), now.Add(-19*time.Minute)
+	if _, low := d.commitTight(); low {
+		t.Fatal("near the current limit but no RAM shortage or paging: the page file may grow")
+	}
+	d.pageRate, d.snap.RAMAvailGB = 6681, d.ramFloor()+1
+	if why, low := d.commitTight(); !low || !strings.Contains(why, "54.3 of 55.1") {
+		t.Fatalf("paging near the current limit is tight: %q", why)
+	}
+	d.commitPressure(now)
+	d.commitPressure(now.Add(commitPressureFor + time.Second))
+	if sus.checkpoint.IsZero() {
+		t.Fatal("the suspended job holding 8 GB of commit is asked to save and exit")
+	}
+	if n := strings.Join(d.notes(now), "\n"); !strings.Contains(n, "commit is at 54.3 of 55.1 GB") {
+		t.Fatalf("status warns: %q", n)
+	}
+}

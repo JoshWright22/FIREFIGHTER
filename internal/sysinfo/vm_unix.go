@@ -71,3 +71,6 @@ func ForegroundHung() bool                 { return false }
 // InJob and StartOutsideJobs: Job Objects are Windows'.
 func InJob(int) bool                        { return false }
 func StartOutsideJobs(string, string) error { return errors.ErrUnsupported }
+
+// PrivateGB: Windows' commit; elsewhere 0 (the RAM rules cover it).
+func PrivateGB([]int) float64 { return 0 }

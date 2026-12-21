@@ -23,6 +23,7 @@ type job struct {
 	wsl          bool           // it runs wsl.exe: part of its work is inside the WSL VM
 	wslNiceAt    time.Time      // when its Linux processes were last set to the lowest priority
 	squeezeLevel int            // working-set caps applied (each halves it); 0: uncapped
+	commitGB     float64        // its processes' private commit, read when commit is tight
 	squeezedAt   time.Time
 	ramGB        float64
 	vramGB       float64

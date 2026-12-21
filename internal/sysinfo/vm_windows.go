@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/shirou/gopsutil/v4/mem"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -241,12 +242,11 @@ func Squeeze(pid int, factor float64) (uint64, error) {
 		return 0, err
 	}
 	defer windows.CloseHandle(h)
-	var pmc [10]uintptr // PROCESS_MEMORY_COUNTERS: cb, PageFaultCount, PeakWorkingSetSize, WorkingSetSize, ...
-	pmc[0] = unsafe.Sizeof(pmc)
-	if r, _, e := getProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&pmc[0])), unsafe.Sizeof(pmc)); r == 0 {
-		return 0, e
+	pmc := processMemoryCounters(h)
+	if pmc == nil {
+		return 0, fmt.Errorf("can't read pid %d's memory", pid)
 	}
-	ws := uint64(pmc[3])
+	ws := uint64(pmc[pmcWorkingSet])
 	limit := max(uint64(squeezeFloorBytes), uint64(float64(ws)*factor))
 	if limit >= ws && ws > squeezeFloorBytes {
 		limit = ws
@@ -267,7 +267,12 @@ func Unsqueeze(pid int) error {
 		return err
 	}
 	defer windows.CloseHandle(h)
-	if r, _, e := setProcessWorkingSetSizeEx.Call(uintptr(h), 200<<10, 1380<<10, quotaHardMaxDisable|quotaHardMinDisable); r == 0 {
+	// A large soft maximum: a small one (Windows' default 1.4 MB) would trim the whole process.
+	most := uintptr(16 << 30)
+	if v, err := mem.VirtualMemory(); err == nil && v.Total > 0 {
+		most = uintptr(v.Total)
+	}
+	if r, _, e := setProcessWorkingSetSizeEx.Call(uintptr(h), 200<<10, most, quotaHardMaxDisable|quotaHardMinDisable); r == 0 {
 		return e
 	}
 	return nil
@@ -317,4 +322,46 @@ func StartOutsideJobs(cmdline, dir string) error {
 		return fmt.Errorf("WMI start: %v %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// PrivateGB is the private commit (PrivateUsage) of the given processes, in GB: what they hold
+// against Windows' commit limit, paged out or not. A suspended job's working set is ~0 while this
+// stays (12/20 18:50: 8.05 GB).
+func PrivateGB(pids []int) float64 {
+	total := 0.0
+	for _, pid := range pids {
+		if guard(pid) != nil {
+			continue
+		}
+		h, err := open(pid, windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ)
+		if err != nil {
+			continue
+		}
+		if pmc := processMemoryCounters(h); pmc != nil {
+			total += float64(pmc[pmcPrivate]) / (1 << 30)
+		}
+		windows.CloseHandle(h)
+	}
+	return total
+}
+
+// PROCESS_MEMORY_COUNTERS_EX on 64-bit Windows as 10 words: cb and PageFaultCount (two DWORDs) share
+// word 0, then PeakWorkingSetSize, WorkingSetSize, the four pool quotas, PagefileUsage,
+// PeakPagefileUsage, PrivateUsage. (12/20: reading word 3 as the working set capped every squeezed
+// process at the 256 MB floor; a 11-word buffer made the call fail.)
+const (
+	pmcWorkingSet = 2
+	pmcPrivate    = 9
+)
+
+func processMemoryCounters(h windows.Handle) *[10]uintptr {
+	var pmc [10]uintptr
+	if unsafe.Sizeof(pmc) != 80 {
+		return nil // 32-bit: a different layout, not supported here
+	}
+	pmc[0] = 80 // cb (low DWORD); PageFaultCount (high) is written by the call
+	if r, _, _ := getProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&pmc[0])), 80); r == 0 {
+		return nil
+	}
+	return &pmc
 }
