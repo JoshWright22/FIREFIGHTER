@@ -349,3 +349,27 @@ func TestGameDoesntHoldGPUJobs(t *testing.T) {
 		t.Fatalf("gpu.hold_in_game restores the hold: %s %s", k.State, d.blocker(k))
 	}
 }
+
+// 12/20 19:20: sirius probes (2 GB, declared 35-40 min, ran 5-6) waited behind a head due in 27
+// min, and the GPU sat idle 43 of 60 minutes behind heads. A job passes a head when its predicted
+// run ends first, and no head holds a resource that has sat idle headIdleCap with jobs waiting.
+func TestHeadsUsePredictedRunsAndExpireWhenIdle(t *testing.T) {
+	d := testDaemon(t)
+	j := d.addWaiting("probe", 2, 40, time.Minute)
+	j.PredMinutes = 6
+	if !passesHead(j, Decision{headPrio: 5, headStart: 27}) {
+		t.Fatal("a 6-minute predicted run ends before a head due in 27 min: it passes")
+	}
+	j.PredMinutes = 40
+	if passesHead(j, Decision{headPrio: 5, headStart: 27}) {
+		t.Fatal("a 40-minute run doesn't")
+	}
+	now := time.Now()
+	d.st.Util = map[string]*UtilLog{"gpu": {IdleNow: true, IdleSince: now.Add(-headIdleCap - time.Minute)}}
+	head := d.addWaiting("orion smoke", 7, 30, 3*time.Hour)
+	hold := blocked(blockRAM, "needs 7 GB", true)
+	var h Decision
+	if d.makeHead(&hold, head, &admitCtx{now: now}, blockRAM, &h) {
+		t.Fatal("the GPU idle past headIdleCap with jobs waiting: no head holds it")
+	}
+}

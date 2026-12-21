@@ -207,7 +207,7 @@ func (d *Daemon) gpuGate(j *job, ctx *admitCtx, ramHead Decision) Decision {
 	if d.gpuDegraded {
 		return blocked(blockGPUReading, "waiting for GPU readings (only some GPUs are reporting)", false)
 	}
-	if ramHead.Kind != blockNone && !passesHead(j, ramHead) {
+	if ramHead.Kind != blockNone && !passesHead(j, ramHead) && (j.NeedRAM > smallRAMJob || ramHead.headPrio > policy.Priority(j.Ticket)) {
 		return backfillHold("RAM", ramHead)
 	}
 	card, left := d.cardFor(j.Ticket)
@@ -323,6 +323,16 @@ func backfillHold(resource string, head Decision) Decision {
 // the running jobs would give back), it reserves nothing for a while: holding the whole line for a
 // start no one can foresee froze five bid-7 jobs behind one 6.5 GB job with 4.6 GB free (Josh 11/22).
 func (d *Daemon) makeHead(hold *Decision, j *job, ctx *admitCtx, kind BlockKind, head *Decision) bool {
+	res := "cpu"
+	if j.GPU {
+		res = "gpu"
+	}
+	if d.idleFor(res, ctx.now) >= headIdleCap {
+		// Its resource has sat idle this long with jobs waiting: no job holds the line now; jobs that
+		// fit start, and the hold returns once the resource is busy again (12/20: GPU idle 43 of 60
+		// minutes behind heads).
+		return false
+	}
 	if !d.withinReach(j, ctx, kind, hold.Card) {
 		// Out of reach: even with every running job ended it wouldn't fit (the rest is the human's or
 		// other programs'), so holding the line gains it nothing and leaves the machine idle (12/20
@@ -354,7 +364,13 @@ func (d *Daemon) makeHead(hold *Decision, j *job, ctx *admitCtx, kind BlockKind,
 // passesHead: j may start ahead of a backfill head: a higher bid, a short job, or one whose
 // declared minutes end before the head is expected to start.
 func passesHead(j *job, head Decision) bool {
-	return policy.Priority(j.Ticket) > head.headPrio || shortJob(j.Ticket) || (j.Minutes > 0 && j.Minutes <= head.headStart)
+	// How long it runs: what its runs predict once it has history (12/20: probes declared 35-40
+	// minutes and ran 5-6, and waited behind a head due in 27).
+	runs := j.Minutes
+	if j.PredMinutes > 0 && j.PredMinutes < runs {
+		runs = j.PredMinutes
+	}
+	return policy.Priority(j.Ticket) > head.headPrio || shortJob(j.Ticket) || (runs > 0 && runs <= head.headStart)
 }
 
 func (d *Daemon) backoffDecision(j *job, now time.Time) Decision {
@@ -417,3 +433,7 @@ func outranks(j *job) bool { return policy.Priority(j.Ticket) > policy.BidNormal
 // headSoonMinutes: how soon (minutes) the room a high-bid job waits for must free for it to be
 // reserved before it is overdue.
 const headSoonMinutes = 20.0
+
+// headIdleCap: the longest a waiting job may hold the line (a backfill head) while its resource
+// sits idle with jobs waiting.
+const headIdleCap = 10 * time.Minute
