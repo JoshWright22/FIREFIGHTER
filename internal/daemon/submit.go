@@ -252,6 +252,11 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	t.State = "waiting"
 	if req.Running {
 		t.State, t.Started = "running", now
+		if reclaim && !prev.Started.IsZero() && prev.Started.Before(now) {
+			// 12/21 10:57: a guard restart moved a 45-minute job's lease end by 30 minutes and
+			// taught the history a run 30 minutes short. It keeps the start it had.
+			t.Started = prev.Started
+		}
 	}
 	j := newJob(&t)
 	j.ownerAgent, j.ownerCreated = owner, ownerAt

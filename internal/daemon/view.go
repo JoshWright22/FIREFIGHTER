@@ -71,25 +71,26 @@ func clock(t time.Time) string { return t.Format("3:04 PM") }
 // ---- views --------------------------------------------------------------------------------------
 
 type View struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name,omitempty"`
-	Project  string  `json:"project,omitempty"`
-	State    string  `json:"state"`                // waiting | granted | running | done
-	RAMNow   float64 `json:"ram_now_gb,omitempty"` // running: the RAM it holds now, as measured
-	Band     int     `json:"band,omitempty"`
-	Position int     `json:"position,omitempty"` // in its line (GPU or CPU), 1 = next
-	ETA      string  `json:"eta,omitempty"`      // when it should start (waiting) or end (running)
-	Why      string  `json:"why,omitempty"`      // what it's waiting for, or why it's paused
-	Paused   bool    `json:"paused,omitempty"`
-	Checkpt  bool    `json:"checkpoint,omitempty"`
-	StopIn   float64 `json:"stop_in_s,omitempty"` // seconds until a checkpointing job is stopped hard
-	StartsIn float64 `json:"starts_in_min,omitempty"`
-	Tier     string  `json:"tier,omitempty"` // spot | normal | urgent
-	Budget   float64 `json:"budget_left"`    // project's machine-minutes left
-	Pred     float64 `json:"predicted_minutes,omitempty"`
-	GPU      bool    `json:"gpu,omitempty"`
-	NeedRAM  float64 `json:"need_ram_gb,omitempty"` // what admission counts (declared, learned, or the machine's most)
-	NeedVRAM float64 `json:"need_vram_gb,omitempty"`
+	ID       string     `json:"id"`
+	Name     string     `json:"name,omitempty"`
+	Project  string     `json:"project,omitempty"`
+	State    string     `json:"state"`                // waiting | granted | running | done
+	RAMNow   float64    `json:"ram_now_gb,omitempty"` // running: the RAM it holds now, as measured
+	Started  *time.Time `json:"started,omitempty"`    // running: when it started (kept across guard restarts)
+	Band     int        `json:"band,omitempty"`
+	Position int        `json:"position,omitempty"` // in its line (GPU or CPU), 1 = next
+	ETA      string     `json:"eta,omitempty"`      // when it should start (waiting) or end (running)
+	Why      string     `json:"why,omitempty"`      // what it's waiting for, or why it's paused
+	Paused   bool       `json:"paused,omitempty"`
+	Checkpt  bool       `json:"checkpoint,omitempty"`
+	StopIn   float64    `json:"stop_in_s,omitempty"` // seconds until a checkpointing job is stopped hard
+	StartsIn float64    `json:"starts_in_min,omitempty"`
+	Tier     string     `json:"tier,omitempty"` // spot | normal | urgent
+	Budget   float64    `json:"budget_left"`    // project's machine-minutes left
+	Pred     float64    `json:"predicted_minutes,omitempty"`
+	GPU      bool       `json:"gpu,omitempty"`
+	NeedRAM  float64    `json:"need_ram_gb,omitempty"` // what admission counts (declared, learned, or the machine's most)
+	NeedVRAM float64    `json:"need_vram_gb,omitempty"`
 	// LearnedRAM: what its past runs alone point to, when that is more than what is counted.
 	LearnedRAM float64 `json:"learned_ram_gb,omitempty"`
 	Background bool    `json:"background,omitempty"` // its project is a bot: it waits behind project work
@@ -133,6 +134,12 @@ func (d *Daemon) viewWithDecision(j *job, now time.Time, decision Decision) View
 				return j.LearnedRAM
 			}
 			return 0
+		}(),
+		Started: func() *time.Time {
+			if j.State != "running" || j.Started.IsZero() {
+				return nil
+			}
+			return &j.Started
 		}(),
 		Receipt: j.receipt, Paused: !j.pausedAt.IsZero(), Checkpt: !j.checkpoint.IsZero(), Why: j.reason,
 		StopIn: func() float64 {

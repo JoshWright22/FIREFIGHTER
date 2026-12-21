@@ -88,6 +88,7 @@ type OpenJob struct {
 	Seen     time.Time `json:"seen"`
 	WorkSec  float64   `json:"work_sec,omitempty"` // running: its working time so far (the network turn's cap counts it)
 	NetDone  bool      `json:"net_done,omitempty"` // running: past its downloads (no network turn after a restart)
+	Started  time.Time `json:"started,omitempty"`  // running: when it started (a rejoin keeps its lease and run time)
 }
 
 type saved struct {

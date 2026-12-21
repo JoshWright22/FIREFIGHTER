@@ -7,11 +7,15 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -145,6 +149,17 @@ func (d *Daemon) routes() http.Handler {
 
 func reply(w http.ResponseWriter, v any) {
 	b, err := json.Marshal(v) // whole reply first: a half-written body would read as a truncated success
+	var bad *json.UnsupportedValueError
+	if errors.As(err, &bad) {
+		// A NaN or infinity somewhere (96 failed replies 11/20-12/21, bursts around job starts): the
+		// client still gets its answer with that number as 0, and the log names the field.
+		cp := reflect.New(reflect.TypeOf(v)).Elem()
+		cp.Set(reflect.ValueOf(v))
+		var where []string
+		scrubFloats(cp, "", &where)
+		logf("reply: not a number at %s, sent as 0", strings.Join(where, ", "))
+		b, err = json.Marshal(cp.Interface())
+	}
 	if err != nil {
 		logf("reply: %v", err)
 		fail(w, http.StatusInternalServerError, "couldn't encode the reply")
@@ -152,6 +167,67 @@ func reply(w http.ResponseWriter, v any) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(append(b, '\n'))
+}
+
+// scrubFloats sets every NaN or infinite float reachable from v to 0, noting where. Pointers,
+// slices and maps are copied before they change, so the daemon's own state is left alone.
+func scrubFloats(v reflect.Value, path string, where *[]string) {
+	switch v.Kind() {
+	case reflect.Float32, reflect.Float64:
+		if f := v.Float(); math.IsNaN(f) || math.IsInf(f, 0) {
+			*where = append(*where, path)
+			v.SetFloat(0)
+		}
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		cp := reflect.New(v.Elem().Type())
+		cp.Elem().Set(v.Elem())
+		scrubFloats(cp.Elem(), path, where)
+		v.Set(cp)
+	case reflect.Interface:
+		if v.IsNil() {
+			return
+		}
+		cp := reflect.New(v.Elem().Type()).Elem()
+		cp.Set(v.Elem())
+		scrubFloats(cp, path, where)
+		v.Set(cp)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if f := v.Field(i); f.CanSet() {
+				scrubFloats(f, path+"."+v.Type().Field(i).Name, where)
+			}
+		}
+	case reflect.Slice:
+		if v.IsNil() {
+			return
+		}
+		cp := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		reflect.Copy(cp, v)
+		for i := 0; i < cp.Len(); i++ {
+			scrubFloats(cp.Index(i), fmt.Sprintf("%s[%d]", path, i), where)
+		}
+		v.Set(cp)
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			scrubFloats(v.Index(i), fmt.Sprintf("%s[%d]", path, i), where)
+		}
+	case reflect.Map:
+		if v.IsNil() {
+			return
+		}
+		cp := reflect.MakeMapWithSize(v.Type(), v.Len())
+		it := v.MapRange()
+		for it.Next() {
+			e := reflect.New(it.Value().Type()).Elem()
+			e.Set(it.Value())
+			scrubFloats(e, fmt.Sprintf("%s[%v]", path, it.Key()), where)
+			cp.SetMapIndex(it.Key(), e)
+		}
+		v.Set(cp)
+	}
 }
 
 func fail(w http.ResponseWriter, code int, msg string) { http.Error(w, msg, code) }

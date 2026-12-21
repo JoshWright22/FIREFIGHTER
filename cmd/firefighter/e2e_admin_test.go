@@ -74,12 +74,26 @@ func TestDaemonRestartKeepsGoverningRunningJob(t *testing.T) {
 		r, _ := e.status()["running"].([]any)
 		return len(r) == 1
 	})
+	started := func() any {
+		r, _ := e.status()["running"].([]any)
+		if len(r) != 1 {
+			return nil
+		}
+		return r[0].(map[string]any)["started"]
+	}
+	eventually(t, "started", 15*time.Second, func() bool { return started() != nil })
+	before := started()
+	time.Sleep(1500 * time.Millisecond) // a reset start would differ by at least this
 	e.ff("daemon", "--stop")
 	time.Sleep(time.Second)
 	eventually(t, "re-registered after restart", 30*time.Second, func() bool {
 		r, _ := e.status()["running"].([]any) // status restarts the daemon
 		return len(r) == 1
 	})
+	// 12/21 10:57: the rejoin restarted the job's clock (lease end 30 minutes later, a short run learned).
+	if after := started(); before == nil || after != before {
+		t.Fatalf("the rejoined job keeps its start: %v, then %v", before, after)
+	}
 	if out, code := e.ff("wait", id, "--timeout", "60"); code != 0 && !strings.Contains(out, "finished") {
 		if !strings.Contains(readFile(log), "finished") {
 			t.Fatalf("job lost across daemon restart: %d\n%s\n%s", code, out, readFile(log))
