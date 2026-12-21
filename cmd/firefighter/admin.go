@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -195,6 +196,16 @@ func daemonCmd(args []string) error {
 		// Started outside its caller's Job Object (WMI, client.StartDaemonAt): its caller's environment.
 		if err := loadEnvFile(args[1]); err != nil {
 			return err
+		}
+	}
+	if runtime.GOOS == "windows" && os.Getenv("FIREFIGHTER_OUTSIDE") != "1" && sysinfo.InJob(os.Getpid()) {
+		// Inside the Job Object of whoever started it (an agent's shell, a runner, a client of an older
+		// version): it would die with that job, and every runner it starts with it (12/20). Start
+		// outside through WMI and leave, before taking the guard's lock.
+		if exe, err := os.Executable(); err == nil {
+			if err := client.StartDaemonOutside(exe, nil); err == nil {
+				return nil
+			}
 		}
 	}
 	restarted := os.Getenv("FIREFIGHTER_RESTART") == "1" // started by the version before it, which is on its way out

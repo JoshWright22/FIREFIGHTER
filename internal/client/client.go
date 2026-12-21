@@ -100,7 +100,7 @@ func StartDaemonAt(exe string, env ...string) error {
 				// Stop it before it takes the guard's lock, and start the guard outside, through WMI.
 				_ = cmd.Process.Kill()
 				_, _ = cmd.Process.Wait()
-				if werr := startDaemonOutside(exe, env); werr == nil {
+				if werr := StartDaemonOutside(exe, env); werr == nil {
 					return nil
 				}
 				// WMI refused: the guard in the job is better than none.
@@ -120,15 +120,15 @@ func StartDaemonAt(exe string, env ...string) error {
 	return err
 }
 
-// startDaemonOutside starts `exe daemon` through WMI, outside every Job Object. WMI gives it the
+// StartDaemonOutside starts `exe daemon` through WMI, outside every Job Object. WMI gives it the
 // user's default environment, so this one goes along in a file only the user can read, which the
 // guard reads and deletes at once (--env-file).
-func startDaemonOutside(exe string, extra []string) error {
+func StartDaemonOutside(exe string, extra []string) error {
 	f, err := os.CreateTemp(config.Home(), "guard-env-*.json")
 	if err != nil {
 		return err
 	}
-	b, _ := json.Marshal(append(os.Environ(), extra...))
+	b, _ := json.Marshal(append(append(os.Environ(), extra...), "FIREFIGHTER_OUTSIDE=1"))
 	_, werr := f.Write(b)
 	f.Close()
 	if werr != nil {
