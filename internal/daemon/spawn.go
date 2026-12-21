@@ -218,3 +218,22 @@ const (
 	respawnGrace = 15 * time.Second
 	maxRespawns  = 3
 )
+
+// requeueLost: a waiting job whose guard-started runner died (not cancelled: a cancel ends the job
+// first) leaves the open jobs, remembered as queued since it was submitted, so respawnLost starts
+// its runner again and it comes back with its age. False for a job the guard didn't start, or one
+// whose runner was already started again maxRespawns times.
+func (d *Daemon) requeueLost(j *job) bool {
+	sp := d.st.Spawns[j.ID]
+	if sp == nil || sp.Respawns >= maxRespawns {
+		return false
+	}
+	if d.prevQueued == nil {
+		d.prevQueued = map[string]OpenJob{}
+	}
+	d.prevQueued[j.ID] = OpenJob{Client: sp.PID, ClientAt: sp.PIDAt, Seen: j.Created}
+	delete(d.jobs, j.ID)
+	logf("%s: its runner (pid %d) died while it waited; starting it again, same place in line", j.Name, sp.PID)
+	sp.At = time.Time{} // no grace: it registered long ago
+	return true
+}

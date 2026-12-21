@@ -18,6 +18,7 @@ import (
 // of leaving it queued for no one.
 func TestOrphanedRunLeavesTheLine(t *testing.T) {
 	e := newEnv(t, map[string]any{"idle": 0.0, "foreground": "game.exe", "gpus": []map[string]any{{"index": 0, "name": "Fake", "vram_gb": 16}}})
+	e.ff("config", "set", "gpu.hold_in_game", "true") // a game holds GPU jobs only with this since 12/20
 	self, _ := os.Executable()
 	args := strings.Join([]string{"run", "--gpu", "--minutes", "1", "--name", "orphan", "--", self}, "\x1f")
 	// The launcher is started directly, not as a job: a job's leftovers are killed when it ends,
@@ -38,6 +39,7 @@ func TestOrphanedRunLeavesTheLine(t *testing.T) {
 // cancel says what it did; show prints one job; `<command> --help` prints that command's help.
 func TestCancelShowAndHelp(t *testing.T) {
 	e := newEnv(t, map[string]any{"idle": 0.0, "foreground": "game.exe", "gpus": []map[string]any{{"index": 0, "name": "Fake", "vram_gb": 16}}})
+	e.ff("config", "set", "gpu.hold_in_game", "true") // a game holds GPU jobs only with this since 12/20
 	id := e.detach("exit:0", "--gpu", "--minutes", "1", "--name", "held", "--ram", "2")
 	time.Sleep(time.Second)
 	out, code := e.ff("show", id)
@@ -82,6 +84,7 @@ func TestAgentConfigRuleSaysWhy(t *testing.T) {
 func TestWaitSurvivesAGuardRestart(t *testing.T) {
 	gpus := []map[string]any{{"index": 0, "name": "Fake", "vram_gb": 16}}
 	e := newEnv(t, map[string]any{"idle": 0.0, "foreground": "game.exe", "gpus": gpus})
+	e.ff("config", "set", "gpu.hold_in_game", "true") // a game holds GPU jobs only with this since 12/20
 	id := e.detach("exit:0", "--gpu", "--minutes", "1", "--name", "survivor")
 	time.Sleep(time.Second)
 	done := make(chan string, 1)

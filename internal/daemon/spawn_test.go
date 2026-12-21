@@ -68,3 +68,33 @@ func TestLostRunnerIsStartedAgain(t *testing.T) {
 		t.Fatal("a job that ends drops its record")
 	}
 }
+
+// 12/20 19:29: a guard-started runner died while its job waited (111 minutes in line), and the job
+// was cancelled. It keeps its place instead: its runner is started again.
+func TestDeadRunnerOfAWaitingJobIsStartedAgain(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the guard starts runners on Windows only")
+	}
+	d := testDaemon(t)
+	d.runnerExe = filepath.Join(os.Getenv("SystemRoot"), "System32", "whoami.exe")
+	now := time.Now()
+	d.started = now.Add(-time.Hour)
+	j := d.addWaiting("vega smoke", 7, 30, 111*time.Minute)
+	j.ClientPID, j.clientAt = 999999, 1 // its runner is gone
+	d.st.Spawns = map[string]*Spawn{j.ID: {Req: SpawnRequest{ID: j.ID, Args: []string{"--", "x"}, Cwd: t.TempDir()}, PID: 999999, PIDAt: 1, At: now.Add(-111 * time.Minute)}}
+	d.reap(now)
+	if _, open := d.jobs[j.ID]; open {
+		t.Fatal("not cancelled: it leaves the open jobs until its runner is back")
+	}
+	if _, done := d.st.Receipts[j.ID]; done {
+		t.Fatal("no receipt: it wasn't cancelled")
+	}
+	d.respawnLost(now)
+	sp := d.st.Spawns[j.ID]
+	if sp == nil || sp.Respawns != 1 || sp.PID == 999999 {
+		t.Fatalf("its runner is started again: %+v", sp)
+	}
+	if q := d.prevQueued[j.ID]; q.Client != sp.PID || !q.Seen.Equal(j.Created) {
+		t.Fatalf("it keeps its place (queued since it was submitted): %+v", q)
+	}
+}

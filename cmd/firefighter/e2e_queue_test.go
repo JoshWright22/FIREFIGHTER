@@ -45,6 +45,7 @@ func TestDetachAndWaitReturnReceipt(t *testing.T) {
 
 func TestCancelWaitingJob(t *testing.T) {
 	e := newEnv(t, map[string]any{"idle": 0.0, "foreground": "game.exe", "gpus": []map[string]any{{"index": 0, "name": "Fake", "vram_gb": 16}}})
+	e.ff("config", "set", "gpu.hold_in_game", "true") // a game holds GPU jobs only with this since 12/20
 	id := e.detach("exit:0", "--gpu", "--minutes", "1")
 	time.Sleep(time.Second)
 	if out, code := e.ff("cancel", id); code != 0 {
