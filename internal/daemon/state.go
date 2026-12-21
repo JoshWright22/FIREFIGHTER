@@ -103,6 +103,8 @@ type saved struct {
 	// Queued: waiting jobs by id, so a job its client re-registers after a restart keeps its age
 	// and so its place in line (Seen is when it was queued).
 	Queued map[string]OpenJob `json:"queued,omitempty"`
+	// Spawns: the runners the guard started, until their jobs end (respawnLost).
+	Spawns map[string]*Spawn `json:"spawns,omitempty"`
 	// Newcomers: the budget never-seen projects draw from, refilled daily (guard.new_project_minutes).
 	Newcomers   float64 `json:"newcomers"`
 	NetLinkMbps float64 `json:"net_link_mbps,omitempty"` // the network link's learned size, kept across restarts

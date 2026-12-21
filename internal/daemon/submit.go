@@ -66,7 +66,7 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	ownerAt := sysinfo.Created(owner)
 	if s, ok := d.spawnedOwner(t.ID, caller); ok {
 		// A runner the guard started for an agent (FIREFIGHTER#1): the job is that agent's.
-		owner, human, ownerAt = s.owner, s.human, s.ownerAt
+		owner, human, ownerAt = s.Owner, s.Human, s.OwnerAt
 	}
 	if t.Minutes < 0 || math.IsNaN(t.Minutes) {
 		t.Minutes = 0

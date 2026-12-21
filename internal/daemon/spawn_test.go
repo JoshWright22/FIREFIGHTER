@@ -1,6 +1,12 @@
 package daemon
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
 
 func TestSpawnArgs(t *testing.T) {
 	ok := [][]string{{"--minutes", "5", "--", "py", "x.py"}, {"--", "cmd"}}
@@ -19,5 +25,46 @@ func TestSpawnArgs(t *testing.T) {
 	// A job's own flags after -- are its business.
 	if err := spawnArgs([]string{"--", "tool", "--log", "x", "--id", "y"}); err != nil {
 		t.Errorf("flags after -- belong to the command: %v", err)
+	}
+}
+
+// 12/20 17:38: a guard restart lost three queued detached jobs: their runners died with the old
+// guard. The next guard starts a vanished runner again, same id, after respawnGrace, and never one
+// whose job finished or is still open.
+func TestLostRunnerIsStartedAgain(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the guard starts runners on Windows only")
+	}
+	d := testDaemon(t)
+	d.runnerExe = filepath.Join(os.Getenv("SystemRoot"), "System32", "whoami.exe") // exits at once, harmlessly
+	now := time.Now()
+	d.started = now.Add(-time.Minute)
+	cwd := t.TempDir()
+	lost := &Spawn{Req: SpawnRequest{ID: "0a1b2c3d", Args: []string{"--", "x"}, Cwd: cwd}, PID: 999999, PIDAt: 1, At: now.Add(-time.Minute)}
+	done := &Spawn{Req: SpawnRequest{ID: "0a1b2c3e", Args: []string{"--", "x"}, Cwd: cwd}, PID: 999998, PIDAt: 1, At: now.Add(-time.Minute)}
+	open := &Spawn{Req: SpawnRequest{ID: "0a1b2c3f", Args: []string{"--", "x"}, Cwd: cwd}, PID: 999997, PIDAt: 1, At: now.Add(-time.Minute)}
+	d.st.Spawns = map[string]*Spawn{lost.Req.ID: lost, done.Req.ID: done, open.Req.ID: open}
+	d.st.Receipts[done.Req.ID] = &Receipt{}
+	w := d.addWaiting("open", 1, 10, time.Minute)
+	delete(d.jobs, w.ID)
+	w.ID = open.Req.ID
+	d.jobs[w.ID] = w
+	d.prevQueued = map[string]OpenJob{lost.Req.ID: {Client: 999999, Seen: now.Add(-time.Hour)}}
+	d.respawnLost(now)
+	if lost.Respawns != 1 || lost.PID == 999999 || d.st.Spawns[lost.Req.ID] == nil {
+		t.Fatalf("the lost runner is started again: %+v", lost)
+	}
+	if q := d.prevQueued[lost.Req.ID]; q.Client != lost.PID {
+		t.Fatalf("it keeps its place in line: queued as client %d, runner %d", q.Client, lost.PID)
+	}
+	if _, ok := d.st.Spawns[done.Req.ID]; ok {
+		t.Fatal("a finished job's record is dropped, never started again")
+	}
+	if open.Respawns != 0 {
+		t.Fatal("a job still open isn't started again")
+	}
+	d.finish(w.ID, 0, "ok", "")
+	if _, ok := d.st.Spawns[open.Req.ID]; ok {
+		t.Fatal("a job that ends drops its record")
 	}
 }

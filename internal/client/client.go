@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"time"
 
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/JoshWright22/firefighter/internal/config"
 	"github.com/JoshWright22/firefighter/internal/daemon"
 	"github.com/JoshWright22/firefighter/internal/policy"
 	"github.com/JoshWright22/firefighter/internal/sysinfo"
@@ -92,11 +94,53 @@ func StartDaemonAt(exe string, env ...string) error {
 		}
 		sysinfo.Detach(cmd, breakaway)
 		if err = cmd.Start(); err == nil {
+			if runtime.GOOS == "windows" && sysinfo.InJob(cmd.Process.Pid) {
+				// It couldn't leave this process's Job Object: it would die (with every runner it
+				// starts) when that job's owner closes it, such as an agent's shell or a finished job.
+				// Stop it before it takes the guard's lock, and start the guard outside, through WMI.
+				_ = cmd.Process.Kill()
+				_, _ = cmd.Process.Wait()
+				if werr := startDaemonOutside(exe, env); werr == nil {
+					return nil
+				}
+				// WMI refused: the guard in the job is better than none.
+				cmd = exec.Command(exe, "daemon")
+				if len(env) > 0 {
+					cmd.Env = append(os.Environ(), env...)
+				}
+				sysinfo.Detach(cmd, false)
+				if err = cmd.Start(); err != nil {
+					return err
+				}
+			}
 			_ = cmd.Process.Release()
 			return nil
 		}
 	}
 	return err
+}
+
+// startDaemonOutside starts `exe daemon` through WMI, outside every Job Object. WMI gives it the
+// user's default environment, so this one goes along in a file only the user can read, which the
+// guard reads and deletes at once (--env-file).
+func startDaemonOutside(exe string, extra []string) error {
+	f, err := os.CreateTemp(config.Home(), "guard-env-*.json")
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(append(os.Environ(), extra...))
+	_, werr := f.Write(b)
+	f.Close()
+	if werr != nil {
+		os.Remove(f.Name())
+		return werr
+	}
+	dir, _ := os.Getwd()
+	if err := sysinfo.StartOutsideJobs(`"`+exe+`" daemon --env-file "`+f.Name()+`"`, dir); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	return nil
 }
 
 // Version is this binary's version; a daemon of another version is restarted on connect, so an

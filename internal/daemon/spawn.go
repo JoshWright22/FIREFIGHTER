@@ -30,15 +30,20 @@ type SpawnRequest struct {
 	Env  []string `json:"env"`
 }
 
-// spawnedRunner is a runner the guard started for an agent: when it registers its job, the job is
-// that agent's (not the guard's, which has no agent above it).
-type spawnedRunner struct {
-	pid     int
-	pidAt   int64
-	owner   int
-	ownerAt int64
-	human   bool
-	at      time.Time
+// Spawn is a runner the guard started for an agent, kept in state.json until its job ends. When it
+// registers its job, the job is that agent's (not the guard's, which has no agent above it); and if
+// the runner dies while no guard is up to see it (12/20 17:38: a restart lost three queued jobs
+// whose runners died with the old guard), the next guard starts it again under the same id.
+// Env is the submitter's environment (the job runs in it), stored 0600 like the rest of state.
+type Spawn struct {
+	Req      SpawnRequest `json:"req"`
+	PID      int          `json:"pid"`
+	PIDAt    int64        `json:"pid_at"`
+	Owner    int          `json:"owner"`
+	OwnerAt  int64        `json:"owner_at"`
+	Human    bool         `json:"human,omitempty"`
+	At       time.Time    `json:"at"`
+	Respawns int          `json:"respawns,omitempty"`
 }
 
 // spawnArgs checks a spawn's run arguments: flags only before "--" (never the internal --id or
@@ -91,75 +96,125 @@ func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, human := d.sessionOf(caller)
 	ownerAt := sysinfo.Created(owner)
-	exe, err := os.Executable()
-	if err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
-	log := filepath.Join(config.Home(), "logs", req.ID+".log")
-	if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
-		fail(w, 500, err.Error())
-		return
-	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
-	for id, s := range d.spawned {
-		if !sysinfo.Same(s.pid, s.pidAt) {
-			delete(d.spawned, id) // its runner is gone
-		}
-	}
 	if j, ok := d.jobs[req.ID]; ok && j.State != "done" {
 		fail(w, http.StatusLocked, "job "+req.ID+" is already open: firefighter wait "+req.ID)
 		return
 	}
-	if _, ok := d.spawned[req.ID]; ok {
+	if sp, ok := d.st.Spawns[req.ID]; ok && sysinfo.Same(sp.PID, sp.PIDAt) {
 		fail(w, http.StatusLocked, "job "+req.ID+" is already starting: firefighter wait "+req.ID)
 		return
 	}
-	f, err := os.OpenFile(log, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		fail(w, 500, err.Error())
+	sp := &Spawn{Req: req, Owner: owner, OwnerAt: ownerAt, Human: human}
+	if err := d.startRunner(sp, now); err != nil {
+		fail(w, 500, "couldn't start the runner: "+err.Error())
 		return
 	}
+	logf("job %s: runner started by the guard for pid %d (pid %d, no window)", req.ID, caller, sp.PID)
+	reply(w, map[string]any{"id": req.ID, "log": LogPath(req.ID), "pid": sp.PID})
+}
+
+// LogPath is where a detached job's output goes.
+func LogPath(id string) string { return filepath.Join(config.Home(), "logs", id+".log") }
+
+// startRunner starts sp's runner (out of the guard's job object when allowed, with no window) and
+// records it. Under d.mu.
+func (d *Daemon) startRunner(sp *Spawn, now time.Time) error {
+	exe, err := os.Executable()
+	if d.runnerExe != "" {
+		exe, err = d.runnerExe, nil // tests: a harmless program in its place
+	}
+	if err != nil {
+		return err
+	}
+	log := LogPath(sp.Req.ID)
+	if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(log, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
 	defer f.Close()
-	env := req.Env
+	env := sp.Req.Env
 	if len(env) == 0 {
 		env = os.Environ()
 	}
-	args := append([]string{"run", "--id", req.ID, "--log", log}, req.Args...)
-	var pid int
+	args := append([]string{"run", "--id", sp.Req.ID, "--log", log}, sp.Req.Args...)
 	for _, breakaway := range []bool{true, false} {
 		cmd := exec.Command(exe, args...)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = req.Cwd, f, f
+		cmd.Dir, cmd.Stdout, cmd.Stderr = sp.Req.Cwd, f, f
 		cmd.Env = append(env, "NO_COLOR=1")
 		sysinfo.SpawnHidden(cmd, breakaway)
 		if err = cmd.Start(); err == nil {
-			pid = cmd.Process.Pid
+			sp.PID = cmd.Process.Pid
 			_ = cmd.Process.Release()
 			break
 		}
 	}
 	if err != nil {
-		fail(w, 500, "couldn't start the runner: "+err.Error())
-		return
+		return err
 	}
-	if d.spawned == nil {
-		d.spawned = map[string]spawnedRunner{}
+	sp.PIDAt, sp.At = sysinfo.Created(sp.PID), now
+	if d.st.Spawns == nil {
+		d.st.Spawns = map[string]*Spawn{}
 	}
-	d.spawned[req.ID] = spawnedRunner{pid: pid, pidAt: sysinfo.Created(pid), owner: owner, ownerAt: ownerAt, human: human, at: now}
-	logf("job %s: runner started by the guard for pid %d (pid %d, no window)", req.ID, caller, pid)
-	reply(w, map[string]any{"id": req.ID, "log": log, "pid": pid})
+	d.st.Spawns[sp.Req.ID] = sp
+	if q, ok := d.prevQueued[sp.Req.ID]; ok {
+		// Started again after a restart: it keeps its age, so its place in line.
+		q.Client, q.ClientAt = sp.PID, sp.PIDAt
+		d.prevQueued[sp.Req.ID] = q
+	}
+	d.saveState()
+	return nil
 }
 
 // spawnedOwner: when caller is the runner the guard started for job id, the agent session (and
 // whether it was the human) that asked for it. Kept while the runner lives: a requeued job registers
 // again from the same runner. Under d.mu.
-func (d *Daemon) spawnedOwner(id string, caller int) (spawnedRunner, bool) {
-	s, ok := d.spawned[id]
-	if !ok || s.pid != caller || !sysinfo.Same(s.pid, s.pidAt) {
-		return spawnedRunner{}, false
+func (d *Daemon) spawnedOwner(id string, caller int) (*Spawn, bool) {
+	sp, ok := d.st.Spawns[id]
+	if !ok || sp.PID != caller || !sysinfo.Same(sp.PID, sp.PIDAt) {
+		return nil, false
 	}
-	return s, true
+	return sp, true
 }
+
+// respawnLost starts again the runner of a guard-started job that vanished: not open here, not
+// finished, its runner gone (it died while no guard was up to see it), for up to maxRespawns times.
+func (d *Daemon) respawnLost(now time.Time) {
+	if now.Sub(d.started) < respawnGrace {
+		return // the runners still alive re-register first
+	}
+	for id, sp := range d.st.Spawns {
+		if j, ok := d.jobs[id]; ok && j.State != "done" {
+			continue
+		}
+		if _, done := d.st.Receipts[id]; done {
+			delete(d.st.Spawns, id)
+			continue
+		}
+		if sysinfo.Same(sp.PID, sp.PIDAt) || now.Sub(sp.At) < respawnGrace {
+			continue // alive, or just started and not registered yet
+		}
+		if sp.Respawns >= maxRespawns {
+			logf("job %s: its runner was lost %d times; not starting it again", id, sp.Respawns+1)
+			delete(d.st.Spawns, id)
+			continue
+		}
+		sp.Respawns++
+		if err := d.startRunner(sp, now); err != nil {
+			logf("job %s: its runner was lost and couldn't be started again: %v", id, err)
+			continue
+		}
+		logf("job %s: its runner was lost (the guard restarted under it); started again (pid %d), same id and place in line", id, sp.PID)
+	}
+}
+
+const (
+	respawnGrace = 15 * time.Second
+	maxRespawns  = 3
+)

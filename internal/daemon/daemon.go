@@ -73,18 +73,18 @@ type Daemon struct {
 	humanAt        time.Time       // last sample of the human's use (every 5 s)
 	ramRise        usage.Growth    // the human's RAM over the last 5 minutes: how far it rises
 	vramRise       usage.Growth
-	stopping       atomic.Bool              // shutdown requested (once)
-	unknownAt      map[bool]time.Time       // last grant of a never-seen command, per kind (GPU/CPU)
-	cardFloor      []float64                // the least VRAM each card has had in use lately: the emptiest it gets
-	gpuSeen        bool                     // a GPU has reported since start (a missed reading isn't "no GPU")
-	netCap         float64                  // the most network throughput seen (Mbps), slowly forgotten: the link's size
-	netHuman       float64                  // network use while no network job runs (Mbps, smoothed): the human's
-	netQuietFrom   time.Time                // when the last network job ended, or the daemon started (the human's traffic is measured after)
-	netWasBusy     bool                     // a network job ran last tick
-	prevOpen       map[string]OpenJob       // running jobs the previous daemon granted, until re-registered
-	spawned        map[string]spawnedRunner // job id -> the runner the guard started for an agent
-	idleBackfill   bool                     // the CPU or GPU has sat idle with jobs waiting for idleBackfillAfter
-	pageN          uint64                   // hard-fault page reads so far (sysinfo.PageReads)
+	stopping       atomic.Bool        // shutdown requested (once)
+	unknownAt      map[bool]time.Time // last grant of a never-seen command, per kind (GPU/CPU)
+	cardFloor      []float64          // the least VRAM each card has had in use lately: the emptiest it gets
+	gpuSeen        bool               // a GPU has reported since start (a missed reading isn't "no GPU")
+	netCap         float64            // the most network throughput seen (Mbps), slowly forgotten: the link's size
+	netHuman       float64            // network use while no network job runs (Mbps, smoothed): the human's
+	netQuietFrom   time.Time          // when the last network job ended, or the daemon started (the human's traffic is measured after)
+	netWasBusy     bool               // a network job ran last tick
+	prevOpen       map[string]OpenJob // running jobs the previous daemon granted, until re-registered
+	runnerExe      string             // tests only: the program startRunner starts instead of this one
+	idleBackfill   bool               // the CPU or GPU has sat idle with jobs waiting for idleBackfillAfter
+	pageN          uint64             // hard-fault page reads so far (sysinfo.PageReads)
 	pageAt         time.Time
 	pageRate       float64         // hard-fault page reads per second, smoothed
 	commitLow      time.Time       // since when Windows commit has been under reserve.commit_free_gb

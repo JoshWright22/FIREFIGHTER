@@ -6,6 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -155,5 +158,40 @@ func TestRetryEndsAStoppedJobsBackOff(t *testing.T) {
 	}
 	if out, code := e.ff("retry", id); code == 0 || !strings.Contains(out, "is done") {
 		t.Fatalf("retrying a finished job must be refused: %d\n%s", code, out)
+	}
+}
+
+// 12/20 17:39: a guard restart lost three detached jobs that were waiting (amend: "not found"). A
+// waiting detached job is back in line under the new guard, and runs when there's room.
+func TestWaitingDetachedJobSurvivesAGuardRestart(t *testing.T) {
+	e := newEnv(t, nil)
+	e.setFake(map[string]any{"ram_avail_gb": 0.5}) // no room: it waits
+	id := e.detach("exit:0", "--minutes", "1", "--ram", "2", "--name", "waits through a restart")
+	eventually(t, "waiting", 20*time.Second, func() bool {
+		return strings.Contains(e.mustWaitState(id), "waiting") || strings.Contains(e.mustWaitState(id), "needs")
+	})
+	if out, code := e.ff("daemon", "--stop"); code != 0 {
+		t.Fatalf("stop: %s", out)
+	}
+	if runtime.GOOS == "windows" {
+		// What happened on 12/20: the runner died with the old guard. The next guard starts it again.
+		if m := regexp.MustCompile(`job ` + id + `: runner started by the guard for pid \d+ \(pid (\d+)`).FindStringSubmatch(e.log()); m != nil {
+			pid, _ := strconv.Atoi(m[1])
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	}
+	if out, code := e.ff("status"); code != 0 {
+		t.Fatalf("status: %s", out)
+	}
+	eventually(t, "back in line under the new guard", 60*time.Second, func() bool {
+		out, code := e.ff("show", id)
+		return code == 0 && strings.Contains(out, "waiting")
+	})
+	e.setFake(map[string]any{})
+	out, code := e.ff("wait", id, "--timeout", "90")
+	if code != 0 || !strings.Contains(out, `"outcome": "ok"`) {
+		t.Fatalf("the waiting job didn't run after its guard restarted: %d\n%s\n%s", code, out, e.log())
 	}
 }

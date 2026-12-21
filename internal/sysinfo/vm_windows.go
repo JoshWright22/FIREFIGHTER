@@ -5,6 +5,7 @@ package sysinfo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -281,4 +282,39 @@ func ForegroundHung() bool {
 	}
 	r, _, _ := isHungAppWindow.Call(w)
 	return r != 0
+}
+
+var isProcessInJob = kernel32.NewProc("IsProcessInJob")
+
+// InJob says whether process pid is in any Job Object. A guard in one dies when whoever owns it
+// closes it (an agent's shell, a finished job's runner), and takes every runner it started along
+// (12/20 17:33-17:38: three queued detached jobs vanished with their guard).
+func InJob(pid int) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var in int32
+	if r, _, _ := isProcessInJob.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&in))); r == 0 {
+		return false
+	}
+	return in != 0
+}
+
+// StartOutsideJobs starts a command line through WMI (Win32_Process.Create): its parent is the
+// WMI host, outside every Job Object, and it gets a hidden console of its own (ShowWindow 0). It
+// starts with the user's default environment and dir as its folder.
+func StartOutsideJobs(cmdline, dir string) error {
+	script := `$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; ` +
+		`$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:FF_WMI_CMD; CurrentDirectory=$env:FF_WMI_DIR; ProcessStartupInformation=$si}; ` +
+		`exit [int]$r.ReturnValue`
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+		"-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.Env = append(os.Environ(), "FF_WMI_CMD="+cmdline, "FF_WMI_DIR="+dir)
+	hideWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("WMI start: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

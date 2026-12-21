@@ -192,6 +192,7 @@ func (d *Daemon) step(snap sysinfo.Snapshot, meas map[string]measured, rogues []
 	d.handleStorms(now)
 	d.ladder(now)
 	d.reap(now)
+	d.respawnLost(now)
 	d.refreshBands(now)
 	d.refreshBackground(now)
 	d.admit(now)

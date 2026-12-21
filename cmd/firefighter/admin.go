@@ -191,6 +191,12 @@ func daemonCmd(args []string) error {
 	if len(args) > 0 && args[0] == "--stop" {
 		return stopDaemon()
 	}
+	if len(args) == 2 && args[0] == "--env-file" {
+		// Started outside its caller's Job Object (WMI, client.StartDaemonAt): its caller's environment.
+		if err := loadEnvFile(args[1]); err != nil {
+			return err
+		}
+	}
 	restarted := os.Getenv("FIREFIGHTER_RESTART") == "1" // started by the version before it, which is on its way out
 	for i := 0; restarted && i < 75; i++ {
 		if c, err := client.Connect0(); err != nil || c == nil {
@@ -337,4 +343,30 @@ func agentConfigRule(key string, allowed bool) error {
 		return fmt.Errorf("agents can't change settings here: guard.agents_can_configure is off, so every key, %s too, is the human's to set from their own terminal. firefighter already sizes the reserve and GPU packing from measured use (firefighter status shows what binds)", key)
 	}
 	return fmt.Errorf("%s is the human's setting: agents may change order.*, pricing.* and gpu.* only; ask the human", key)
+}
+
+// loadEnvFile replaces this process's environment with the JSON list in path (only inside
+// firefighter's own folder) and deletes it.
+func loadEnvFile(path string) error {
+	// The folder can't be checked yet (FIREFIGHTER_HOME may be in the file): the name, and that it is
+	// a plain file of ours, are.
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || !strings.HasPrefix(filepath.Base(path), "guard-env-") || filepath.Ext(path) != ".json" {
+		return fmt.Errorf("--env-file must be a guard-env-*.json file firefighter wrote")
+	}
+	b, err := os.ReadFile(path)
+	os.Remove(path)
+	if err != nil {
+		return err
+	}
+	var env []string
+	if err := json.Unmarshal(b, &env); err != nil {
+		return err
+	}
+	os.Clearenv()
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			os.Setenv(k, v)
+		}
+	}
+	return nil
 }

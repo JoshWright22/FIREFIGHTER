@@ -67,3 +67,7 @@ func PageReads() (uint64, bool) { return 0, false }
 func Squeeze(int, float64) (uint64, error) { return 0, errors.ErrUnsupported }
 func Unsqueeze(int) error                  { return errors.ErrUnsupported }
 func ForegroundHung() bool                 { return false }
+
+// InJob and StartOutsideJobs: Job Objects are Windows'.
+func InJob(int) bool                        { return false }
+func StartOutsideJobs(string, string) error { return errors.ErrUnsupported }

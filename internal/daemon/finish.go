@@ -18,6 +18,7 @@ func (d *Daemon) finish(id string, exit int, outcome, log string) {
 	if j == nil || j.State == "done" {
 		return
 	}
+	delete(d.st.Spawns, id) // its runner's work is over (or cancelled): never started again
 	now := time.Now()
 	ran := 0.0
 	if !j.Started.IsZero() {
