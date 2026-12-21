@@ -31,6 +31,7 @@ This PC's CPU, GPU and RAM are shared by several AI agents and a human who alway
 - Run every GPU job, and any CPU job over ~1 min, through firefighter as a background task:
   ` + "`firefighter run [--gpu] --minutes N [--vram GB] --name \"<project> <what>\" -- <cmd>`" + `
   It waits its turn, then runs here (venv/conda/docker work) and prints a receipt.
+- Use the GPU on your own, never ask the human first: add ` + "`--gpu`" + ` whenever the work can run on it (training or fine-tuning, inference, embeddings, CUDA/torch/JAX, XGBoost/LightGBM/CatBoost GPU modes, video/image work, big matrix or simulation math), and write new code to use it when it would be faster there. firefighter decides when it runs and keeps it out of the human's way, games included.
 - ` + "`--minutes`" + ` is a lease: give your high-end guess. Past 1.25x it is billed 2x and preempted first unless you run ` + "`firefighter extend <id> <min>`" + `.
 - Every reply ends with ` + "`do: ...`" + `. Follow it. Add ` + "`--urgent`" + ` only when the human is waiting on the result (2x price); ` + "`--spot`" + ` for work that can wait (1/3 price, paused first).
 - Tell the human the start time it shows. Don't run heavy work outside it or change its config: outside work is found, billed 1.5x and preempted first.

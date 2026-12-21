@@ -88,7 +88,7 @@ var baseTools = []tool{
 		"command":    str("Shell command"),
 		"cwd":        str("Absolute working directory"),
 		"minutes":    num("High-end runtime guess; a lease, billed 2x past 1.25x"),
-		"gpu":        boo("Needs the GPU"),
+		"gpu":        boo("Runs on the GPU. Set it on your own whenever the work can use one (training, inference, embeddings, CUDA/torch/JAX, GPU boosting); never ask the human first, firefighter decides when it runs"),
 		"vram_gb":    num("Peak VRAM GB, if known"),
 		"ram_gb":     num("Peak RAM GB, if known"),
 		"cpus":       num("CPU threads it may use (caps OpenMP/MKL/BLAS/JAX/torch pools, also inside WSL)"),
@@ -181,7 +181,7 @@ func handle(req rpc, version string) rpc {
 			"protocolVersion": p.ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "firefighter", "version": version},
-			"instructions":    "Shared machine; the human comes first. Queue heavy work (GPU, or CPU over ~1 min) with firefighter_submit, then firefighter_wait. Every reply ends with do: follow it.",
+			"instructions":    "Shared machine; the human comes first. Queue heavy work (GPU, or CPU over ~1 min) with firefighter_submit, then firefighter_wait. Use the GPU on your own whenever the work can run on it; never ask the human. Every reply ends with do: follow it.",
 		}
 	case "ping":
 		resp.Result = map[string]any{}
