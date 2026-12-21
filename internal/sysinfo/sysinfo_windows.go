@@ -101,10 +101,21 @@ func foregroundFullscreen() string {
 	var pid uint32
 	getWindowThreadPid.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	n := Name(int(pid))
-	if n == "explorer.exe" {
+	if shellScreen(n) {
 		return ""
 	}
 	return n
+}
+
+// shellScreen: Windows' own full-screen surfaces, never a game. The lock screen (lockapp.exe) and
+// the sign-in screen (logonui.exe) mean the human left; they held game mode 12-20 minutes at a time
+// (12/21 06:19-06:31) until input came back.
+func shellScreen(name string) bool {
+	switch strings.ToLower(name) {
+	case "explorer.exe", "lockapp.exe", "logonui.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe":
+		return true
+	}
+	return false
 }
 
 // foregroundApp names the process that owns the focused window.
