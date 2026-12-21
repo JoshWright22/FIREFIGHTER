@@ -186,6 +186,7 @@ func turn(c *client.Client, t *policy.Ticket, argv []string, container string, q
 	if v.VRAMCapGB > 0 && v.VRAMTotalGB > 0 {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("FIREFIGHTER_VRAM_GB=%.1f", v.VRAMCapGB),
 			fmt.Sprintf("FIREFIGHTER_VRAM_FRACTION=%.3f", math.Min(1, v.VRAMCapGB/v.VRAMTotalGB)))
+		cmd.Env = gpuCapEnv(cmd.Env, v.VRAMCapGB, v.VRAMTotalGB)
 	}
 	sysinfo.PrepareChild(cmd, argv)
 	defer sysinfo.RestoreForeground()
@@ -481,4 +482,27 @@ func wslEnv(env []string) []string {
 		}
 	}
 	return append(out, "WSLENV="+strings.Join(parts, ":"))
+}
+
+// gpuCapEnv caps the GPU frameworks that read their limit from the environment at the job's VRAM
+// share, unless the job set its own: CuPy's memory pool and JAX's preallocation otherwise grow to
+// the card, past the human's reserve, and the job is stopped for it (12/21: a CuPy scorer declared
+// 4 GB, held 10-15 GB and was evicted 5 times in a row beside a game). Torch reads no such
+// variable; its one line is in the stop message and `firefighter protocol`.
+func gpuCapEnv(env []string, capGB, totalGB float64) []string {
+	if capGB <= 0 || totalGB <= 0 {
+		return env
+	}
+	set := func(k, v string) {
+		for _, e := range env {
+			if i := strings.IndexByte(e, '='); i > 0 && strings.EqualFold(e[:i], k) {
+				return // the job's own setting wins
+			}
+		}
+		env = append(env, k+"="+v)
+	}
+	set("CUPY_GPU_MEMORY_LIMIT", strconv.FormatInt(int64(capGB*(1<<30)), 10))
+	set("XLA_PYTHON_CLIENT_MEM_FRACTION", fmt.Sprintf("%.3f", math.Min(1, capGB/totalGB)))
+	set("TF_FORCE_GPU_ALLOW_GROWTH", "true")
+	return env
 }
