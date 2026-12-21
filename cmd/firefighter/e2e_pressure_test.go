@@ -63,9 +63,8 @@ func TestRAMPressureSuspendsOrCheckpoints(t *testing.T) {
 		if out, _ := e.ff("status"); !strings.Contains(out, "slowed") {
 			t.Fatalf("status doesn't count the slowed job:\n%s", out)
 		}
-		before := readFile(log)
-		time.Sleep(2 * time.Second)
-		if readFile(log) == before || strings.Contains(e.log(), "evictee: suspended") || strings.Contains(before, "checkpointed") {
+		time.Sleep(2 * time.Second) // the helper writes only on pause, resume and finish: it must stay silent (running)
+		if before := readFile(log); before != "" || strings.Contains(e.log(), "evictee: suspended") {
 			t.Fatalf("a slowed job must keep running, not be suspended or told to exit:\n%s\n%s", readFile(log), e.log())
 		}
 	} else {
