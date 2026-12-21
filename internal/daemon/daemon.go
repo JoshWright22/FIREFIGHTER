@@ -88,6 +88,11 @@ type Daemon struct {
 	pageAt         time.Time
 	pageRate       float64         // hard-fault page reads per second, smoothed
 	commitLow      time.Time       // since when Windows commit has been under reserve.commit_free_gb
+	unsqueezeRoom  time.Time       // since when RAM has had room to lift working-set caps
+	hungAt         time.Time       // the last foreground-hang check
+	hungSince      time.Time       // since when the human's foreground window has been hung
+	holdLog        []time.Time     // suspensions (for status: per hour)
+	squeezeLog     []time.Time     // working-set squeezes (for status: per hour)
 	commitActAt    time.Time       // when a job was last asked to exit for commit
 	storms         []sysinfo.Storm // found by the last off-lock scan, handled in the step
 	stormAt        time.Time

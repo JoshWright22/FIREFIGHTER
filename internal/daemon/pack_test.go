@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/JoshWright22/firefighter/internal/policy"
+	"github.com/JoshWright22/firefighter/internal/sysinfo"
 )
 
 // 12/20 (agent-loop-lab; Josh: "firefighter should without having any input from me or agents
@@ -237,5 +238,36 @@ func TestCommitPressureEndsASuspendedJob(t *testing.T) {
 	d.commitPressure(now.Add(time.Hour))
 	if !other.checkpoint.IsZero() {
 		t.Fatal("commit room is back: nothing more")
+	}
+}
+
+// Josh 12/20: "firefighter should just be managing usage to keep the other apps functioning
+// normal, it shouldn't be stopping what an agent is trying to do". RAM short of the floor slows a
+// job (working-set cap) instead of suspending it; suspension is for critical RAM or a stalled window.
+func TestPressureSlowsJobsBeforeStoppingThem(t *testing.T) {
+	if !sysinfo.CanTrim {
+		t.Skip("working-set caps are Windows-only")
+	}
+	d := testDaemon(t)
+	now := time.Now()
+	j := d.addRunning("screen", 6, now.Add(-10*time.Minute))
+	j.ramGB = 6
+	d.snap.RAMAvailGB = d.ramFloor() - 1 // short, not critical
+	d.ramLow = now.Add(-time.Minute)
+	d.hungAt, d.hungSince = now, time.Time{} // the human's window responds
+	d.ladder(now)
+	if j.squeezeLevel != 1 || !j.suspended.IsZero() || j.held != "" {
+		t.Fatalf("short of the floor: slowed (level %d), not suspended (held %q)", j.squeezeLevel, j.held)
+	}
+	if n := strings.Join(d.notes(now), "\n"); !strings.Contains(n, "1 job(s) slowed") || !strings.Contains(n, "0 suspended") {
+		t.Fatalf("status counts it: %q", n)
+	}
+	// The human's window stops responding: now it is suspended.
+	later := now.Add(squeezeEvery / 2)
+	d.hungAt, d.hungSince = later, later.Add(-stallFor-time.Second)
+	d.lastHold = time.Time{}
+	d.ladder(later)
+	if j.held != "ram" {
+		t.Fatalf("the human's window hung: suspended, got held %q", j.held)
 	}
 }

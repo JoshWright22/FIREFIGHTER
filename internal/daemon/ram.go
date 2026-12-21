@@ -413,6 +413,7 @@ func (d *Daemon) hold(j *job, what, why string, now time.Time) {
 	_ = os.Remove(PauseFile(j.ID)) // frozen, not asked to pause: nothing for it to answer
 	j.held, j.heldAt, j.reason, j.okSince = what, now, why, time.Time{}
 	j.holds++
+	d.holdLog = append(d.holdLog, now)
 	if j.suspended.IsZero() {
 		j.suspended = now
 		d.suspend(j)
@@ -533,22 +534,34 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 	// A reclaim gets up to 45 s of critical RAM to show its effect before anything else is tried.
 	wait = (wait || now.Sub(d.reclaim.end) < 3*time.Second) && (d.ramCrit.IsZero() || now.Sub(d.ramCrit) < 45*time.Second)
 
-	// 2. Suspend (or, where suspending frees nothing, checkpoint).
+	// 2. Squeeze, then (only if the human's programs stall) suspend; checkpoint where neither frees.
 	sustained := !d.ramLow.IsZero() && now.Sub(d.ramLow) > dur(c.Ladder.PressureSeconds)
+	stalled := d.humanStalled(now)
 	if !wait && (sustained || critical) && now.Sub(d.lastHold) > holdGap {
 		need := floor - avail
 		why := d.ramWhy(avail, floor)
 		if paging && need < 1 {
-			// Hard faults, not the floor: the human's programs are being paged back in (lag). One job's
-			// RAM, the lowest band and newest first, goes to the pagefile instead.
+			// Hard faults, not the floor: the human's programs are being paged back in (lag).
 			need = 1
-			why = fmt.Sprintf("Windows is paging (%.0f pages read/s from disk with %.1f GB free): the human's programs stall", d.pageRate, avail)
+			why = fmt.Sprintf("Windows is paging (%.0f pages read/s from disk with %.1f GB free)", d.pageRate, avail)
 		}
-		if v := d.ramVictim(need); v != nil && sysinfo.CanTrim {
+		// 2a. Slow it, don't stop it (Josh 12/20: "it shouldn't be stopping what an agent is trying to
+		// do"): cap the job's working set, so Windows pages the job's own memory, not the human's.
+		if !critical && !stalled && sysinfo.CanTrim {
+			if v := d.squeezeVictim(now); v != nil {
+				d.squeeze(v, why, now)
+				return
+			}
+		}
+		// 2b. Suspend: RAM critical, or the human's own window has stopped responding.
+		if v := d.ramVictim(need); v != nil && sysinfo.CanTrim && (critical || stalled) {
+			if stalled {
+				why += "; the human's window stopped responding"
+			}
 			d.hold(v, "ram", why, now)
 			return
 		}
-		if sustained && !critical {
+		if sustained && (critical || stalled || !sysinfo.CanTrim) {
 			// Nothing can be suspended to any effect: ask the job that covers the shortfall to save
 			// and exit (requeued). A job whose RAM would not cover it is left alone.
 			held := func(j *job) bool { return j.ramGB >= minHoldRAM && d.ramCovers(j, need) }
@@ -590,9 +603,24 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 		return
 	}
 
+	// Lift squeezes once RAM has had room for unsqueezeAfter (one job per pass, the highest band
+	// first: it gets its speed back).
+	room := avail - floor
+	d.unsqueezeRoom = since(d.unsqueezeRoom, !short && room >= 1, now)
+	if !d.unsqueezeRoom.IsZero() && now.Sub(d.unsqueezeRoom) >= unsqueezeAfter {
+		for _, j := range d.running() {
+			if j.squeezeLevel > 0 {
+				d.each(j, sysinfo.Unsqueeze)
+				logf("%s: RAM is back (%.1f GB free): its working-set cap is lifted", j.Name, avail)
+				j.squeezeLevel, j.squeezedAt = 0, time.Time{}
+				d.unsqueezeRoom = now // the next one after another interval
+				break
+			}
+		}
+	}
+
 	// Resume, one at a time: RAM has room for what the job takes back, plus the margin, and has had
 	// it for 5 s. Each time a job is held again it waits longer (15 s, 30 s, ... 10 min).
-	room := avail - floor
 	for _, j := range d.running() {
 		if j.held != "ram" || !j.checkpoint.IsZero() {
 			continue
@@ -705,3 +733,77 @@ const (
 
 // idleSettleSeconds: the settle wait after RAM dipped under the reserve while no job runs.
 const idleSettleSeconds = 15.0
+
+// squeezeLevels: a job is squeezed at most this many times (each halves its working set), then it
+// runs as it is; squeezeEvery is the least time between two squeezes of one job (its effect shows
+// first); unsqueezeAfter is how long RAM must have room before caps are lifted.
+const (
+	squeezeLevels  = 4
+	squeezeEvery   = 20 * time.Second
+	unsqueezeAfter = 60 * time.Second
+)
+
+// squeezeVictim picks the job to squeeze: running, not suspended, holding RAM worth moving, not
+// squeezed in the last squeezeEvery and not at squeezeLevels; the lowest band, then the most RAM.
+func (d *Daemon) squeezeVictim(now time.Time) *job {
+	var best *job
+	for _, j := range d.running() {
+		if !j.suspended.IsZero() || !j.killedAt.IsZero() || j.container != "" || j.ramGB < 2*minHoldRAM ||
+			j.squeezeLevel >= squeezeLevels || now.Sub(j.squeezedAt) < squeezeEvery {
+			continue
+		}
+		if best == nil || j.Band > best.Band || (j.Band == best.Band && j.ramGB > best.ramGB) {
+			best = j
+		}
+	}
+	return best
+}
+
+// squeeze halves a job's working set with a hard cap: it keeps running, paging its own memory.
+func (d *Daemon) squeeze(j *job, why string, now time.Time) {
+	j.squeezeLevel++
+	j.squeezedAt = now
+	capGB := 0.0
+	d.each(j, func(p int) error {
+		b, err := sysinfo.Squeeze(p, 0.5)
+		capGB += float64(b) / (1 << 30)
+		return err
+	})
+	d.squeezeLog = append(d.squeezeLog, now)
+	logf("%s: slowed, not stopped: %s. Its working set is capped at %.1f GB (was %.1f GB; step %d of %d): it pages its own memory instead of the human's", j.Name, why, capGB, j.ramGB, j.squeezeLevel, squeezeLevels)
+	d.lastHold = now
+	d.broadcast()
+}
+
+// humanStalled: the human's foreground window hasn't responded for stallFor (checked at most every
+// 2 s; the call is cheap but it is the human's window).
+func (d *Daemon) humanStalled(now time.Time) bool {
+	if now.Sub(d.hungAt) >= 2*time.Second {
+		d.hungAt = now
+		d.hungSince = since(d.hungSince, sysinfo.ForegroundHung(), now)
+	}
+	return !d.hungSince.IsZero() && now.Sub(d.hungSince) >= stallFor
+}
+
+// stallFor: how long the foreground window must be hung (beyond Windows' own 5 s) before a job is
+// suspended for it.
+const stallFor = 3 * time.Second
+
+// pressureLines are status's counts of throttling in the last hour (the aim is no suspension).
+func (d *Daemon) pressureLines(now time.Time) []string {
+	trim := func(ts []time.Time) []time.Time {
+		k := 0
+		for _, t := range ts {
+			if now.Sub(t) < time.Hour {
+				ts[k] = t
+				k++
+			}
+		}
+		return ts[:k]
+	}
+	d.holdLog, d.squeezeLog = trim(d.holdLog), trim(d.squeezeLog)
+	if len(d.holdLog) == 0 && len(d.squeezeLog) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("last hour: %d job(s) slowed (working set capped), %d suspended (only for critical RAM or a stalled window)", len(d.squeezeLog), len(d.holdLog))}
+}

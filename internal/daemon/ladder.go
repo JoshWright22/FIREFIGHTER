@@ -107,11 +107,11 @@ func (d *Daemon) ladder(now time.Time) {
 			touch(PauseFile(j.ID))
 			logf("%s: pause requested: %s", j.Name, j.reason)
 		case hold && !j.pausedAt.IsZero() && j.suspended.IsZero() && j.checkpoint.IsZero() && !acked &&
-			now.Sub(j.pausedAt) > dur(c.Ladder.PauseAckSeconds):
+			now.Sub(j.pausedAt) > dur(c.Ladder.PauseAckSeconds) && c.GPU.SuspendInGame:
 			j.suspended = now
 			d.suspend(j)
 			logf("%s: no pause ack in %.0fs, suspended", j.Name, c.Ladder.PauseAckSeconds)
-		case hold && !j.pausedAt.IsZero() && j.suspended.IsZero() && j.checkpoint.IsZero() && acked:
+		case hold && !j.pausedAt.IsZero() && j.suspended.IsZero() && j.checkpoint.IsZero() && acked && c.GPU.SuspendInGame:
 			// An ack is a promise, not proof: a job that acked but keeps computing is suspended.
 			// Only measurable with per-process counters; elsewhere the job's share is a guess.
 			j.ackBusy = since(j.ackBusy, d.snap.ProcUtilKnown && j.gpuUtil >= 10, now)

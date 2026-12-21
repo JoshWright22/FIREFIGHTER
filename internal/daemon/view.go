@@ -276,7 +276,7 @@ func (d *Daemon) blockedByHuman(j *job, now time.Time) string {
 // with jobs waiting (and what they wait for), a reclaim under way, jobs suspended for RAM or disk,
 // a drive under the reserve.
 func (d *Daemon) notes(now time.Time) []string {
-	var out []string
+	out := d.pressureLines(now)
 	busy, waiting, first := 0, 0, (*job)(nil)
 	for _, j := range d.jobs {
 		if j.GPU && (j.State == "granted" || (j.State == "running" && j.suspended.IsZero())) {

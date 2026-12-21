@@ -14,37 +14,39 @@ import (
 
 type job struct {
 	*policy.Ticket
-	rootCreated int64
-	clientAt    int64          // the client's start time (with ClientPID: one process, for good)
-	human       bool           // the human created it: only the human (or --force) changes it
-	pids        map[int]int64  // member pid -> start time (pid + start time = one process, for good)
-	applied     map[int]string // pid -> cpu set applied
-	cpuNow      float64        // CPUs in use (with its share of the WSL VM's, when it runs work there)
-	wsl         bool           // it runs wsl.exe: part of its work is inside the WSL VM
-	wslNiceAt   time.Time      // when its Linux processes were last set to the lowest priority
-	ramGB       float64
-	vramGB      float64
-	gpuUtil     float64
-	peakVRAM    float64
-	peakRAM     float64
-	charged     float64
-	overrun     bool
-	granted     time.Time
-	pausedAt    time.Time // cooperative pause flag set
-	pausedTotal time.Duration
-	suspended   time.Time
-	checkpoint  time.Time // checkpoint-and-exit requested
-	termAt      time.Time
-	killedAt    time.Time
-	reason      string
-	container   string
-	receipt     *Receipt
-	extended    float64
-	price       float64 // locked at grant: bid price x congestion x surcharge
-	adopted     bool    // auto-adopted: heavy work an agent started outside firefighter
-	backfilled  bool    // started ahead of a GPU head waiting on VRAM: can't extend its lease
-	device      int     // GPU index the job was placed on (-1: any/unknown)
-	engine      string  // container engine of j.container: docker | podman
+	rootCreated  int64
+	clientAt     int64          // the client's start time (with ClientPID: one process, for good)
+	human        bool           // the human created it: only the human (or --force) changes it
+	pids         map[int]int64  // member pid -> start time (pid + start time = one process, for good)
+	applied      map[int]string // pid -> cpu set applied
+	cpuNow       float64        // CPUs in use (with its share of the WSL VM's, when it runs work there)
+	wsl          bool           // it runs wsl.exe: part of its work is inside the WSL VM
+	wslNiceAt    time.Time      // when its Linux processes were last set to the lowest priority
+	squeezeLevel int            // working-set caps applied (each halves it); 0: uncapped
+	squeezedAt   time.Time
+	ramGB        float64
+	vramGB       float64
+	gpuUtil      float64
+	peakVRAM     float64
+	peakRAM      float64
+	charged      float64
+	overrun      bool
+	granted      time.Time
+	pausedAt     time.Time // cooperative pause flag set
+	pausedTotal  time.Duration
+	suspended    time.Time
+	checkpoint   time.Time // checkpoint-and-exit requested
+	termAt       time.Time
+	killedAt     time.Time
+	reason       string
+	container    string
+	receipt      *Receipt
+	extended     float64
+	price        float64 // locked at grant: bid price x congestion x surcharge
+	adopted      bool    // auto-adopted: heavy work an agent started outside firefighter
+	backfilled   bool    // started ahead of a GPU head waiting on VRAM: can't extend its lease
+	device       int     // GPU index the job was placed on (-1: any/unknown)
+	engine       string  // container engine of j.container: docker | podman
 	// ctrSeen: a container only guessed to be this job's (created while its docker run was live, no
 	// label, no --name match). It counts toward the job's RAM, but the guard never caps, pauses or
 	// kills it: the human may have started it in that window (review 11/20).

@@ -62,6 +62,10 @@ type Config struct {
 		VRAMMargin    float64 `toml:"vram_margin"`     // learned peak VRAM is multiplied by this
 		DefaultVRAMGB float64 `toml:"default_vram_gb"` // need assumed for a GPU job with no history
 		DefaultRAMGB  float64 `toml:"default_ram_gb"`  // RAM need assumed for a GPU job with no --ram and no history
+		// SuspendInGame: suspend a GPU job that doesn't pause itself while the human games. Off by
+		// default (Josh 12/20: "it shouldn't be stopping what an agent is trying to do"): it keeps
+		// running at idle GPU scheduling priority, so the game's work goes first.
+		SuspendInGame bool `toml:"suspend_in_game"`
 	} `toml:"gpu"`
 
 	Reserve struct {

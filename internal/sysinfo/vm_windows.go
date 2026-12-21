@@ -214,3 +214,71 @@ func PageReads() (uint64, bool) {
 	}
 	return uint64(*(*uint32)(unsafe.Pointer(&buf[80]))), true // PageReadCount
 }
+
+var (
+	getProcessMemoryInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("GetProcessMemoryInfo")
+	isHungAppWindow      = user32.NewProc("IsHungAppWindow")
+)
+
+const (
+	quotaHardMaxEnable  = 0x4 // QUOTA_LIMITS_HARDWS_MAX_ENABLE
+	quotaHardMinDisable = 0x2 // QUOTA_LIMITS_HARDWS_MIN_DISABLE
+	quotaHardMaxDisable = 0x8 // QUOTA_LIMITS_HARDWS_MAX_DISABLE
+	squeezeFloorBytes   = 256 << 20
+)
+
+// Squeeze caps a running process's working set (a hard maximum) at factor of what it holds now,
+// never under 256 MB. It keeps running: Windows pages its own memory in and out instead of the
+// human's programs' (12/20, Josh: "it shouldn't be stopping what an agent is trying to do"). It
+// returns the new cap in bytes.
+func Squeeze(pid int, factor float64) (uint64, error) {
+	if err := guard(pid); err != nil {
+		return 0, err
+	}
+	h, err := open(pid, windows.PROCESS_SET_QUOTA|windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(h)
+	var pmc [10]uintptr // PROCESS_MEMORY_COUNTERS: cb, PageFaultCount, PeakWorkingSetSize, WorkingSetSize, ...
+	pmc[0] = unsafe.Sizeof(pmc)
+	if r, _, e := getProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&pmc[0])), unsafe.Sizeof(pmc)); r == 0 {
+		return 0, e
+	}
+	ws := uint64(pmc[3])
+	limit := max(uint64(squeezeFloorBytes), uint64(float64(ws)*factor))
+	if limit >= ws && ws > squeezeFloorBytes {
+		limit = ws
+	}
+	if r, _, e := setProcessWorkingSetSizeEx.Call(uintptr(h), 1<<20, uintptr(limit), quotaHardMaxEnable|quotaHardMinDisable); r == 0 {
+		return 0, e
+	}
+	return limit, nil
+}
+
+// Unsqueeze lifts a Squeeze cap: the process may grow again.
+func Unsqueeze(pid int) error {
+	if err := guard(pid); err != nil {
+		return err
+	}
+	h, err := open(pid, windows.PROCESS_SET_QUOTA|windows.PROCESS_QUERY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if r, _, e := setProcessWorkingSetSizeEx.Call(uintptr(h), 200<<10, 1380<<10, quotaHardMaxDisable|quotaHardMinDisable); r == 0 {
+		return e
+	}
+	return nil
+}
+
+// ForegroundHung: the window the human is using has stopped responding (IsHungAppWindow: no input
+// handled for 5 s). The sign that their programs, not only jobs, are stalling.
+func ForegroundHung() bool {
+	w, _, _ := getForegroundWindow.Call()
+	if w == 0 {
+		return false
+	}
+	r, _, _ := isHungAppWindow.Call(w)
+	return r != 0
+}

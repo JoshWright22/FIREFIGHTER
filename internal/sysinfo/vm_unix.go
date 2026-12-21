@@ -61,3 +61,9 @@ func volume(abs string) string {
 
 // PageReads: Windows only (elsewhere the RAM floor and the kernel's own pressure handle paging).
 func PageReads() (uint64, bool) { return 0, false }
+
+// Squeeze, Unsqueeze and ForegroundHung: Windows only (elsewhere the kernel's memory pressure and
+// a suspend cover it).
+func Squeeze(int, float64) (uint64, error) { return 0, errors.ErrUnsupported }
+func Unsqueeze(int) error                  { return errors.ErrUnsupported }
+func ForegroundHung() bool                 { return false }
