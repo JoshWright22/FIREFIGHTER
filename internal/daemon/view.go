@@ -588,5 +588,14 @@ func (d *Daemon) vramCap(j *job) (capGB, totalGB float64) {
 	}
 	g := d.snap.GPUs[card]
 	others := math.Max(0, g.UsedGB-j.vramGB)
-	return round1(math.Max(0.5, g.VRAMGB-d.res.VRAMGB-others)), round1(g.VRAMGB)
+	// Other jobs' reserved but not yet allocated VRAM is theirs too: a job's cache capped only by
+	// what the card holds now grows into a co-runner's need before it loads (12/22). Never below
+	// its own need, which admission granted.
+	for _, o := range d.jobs {
+		if o != j && o.GPU && (o.State == "granted" || o.State == "running") && d.onCard(o, card) {
+			others += d.reservedVRAM(o)
+		}
+	}
+	c := math.Max(g.VRAMGB-d.res.VRAMGB-others, j.NeedVRAM)
+	return round1(math.Max(0.5, math.Min(c, g.VRAMGB-d.res.VRAMGB))), round1(g.VRAMGB)
 }

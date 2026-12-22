@@ -231,6 +231,13 @@ func (d *Daemon) gpuGate(j *job, ctx *admitCtx, ramHead Decision) Decision {
 		}
 	}
 	left -= d.res.VRAMGB
+	if card >= 0 && d.idleBackfill && shortJob(j.Ticket) {
+		// The card sits idle with jobs waiting and a settled job hasn't touched the VRAM it reserved:
+		// a short job runs in it meanwhile (12/22 00:16-01:45: 1-5 minute jobs waited 30-68 minutes
+		// behind a 10 GB reservation on a card using 0.5 GB). Its VRAM share stays its own need
+		// (vramCap), so it can't crowd that job when it loads; if it does, the ladder stops the newest.
+		left += d.untouchedVRAM(card)
+	}
 	need := d.needOn(j.Ticket, card)
 	if j.LearnedVRAM > need && card >= 0 && d.cardJobs(card) > 0 {
 		// Its lower --vram holds only on a card of its own: beside another job, what it really took.
@@ -437,3 +444,15 @@ const headSoonMinutes = 20.0
 // headIdleCap: the longest a waiting job may hold the line (a backfill head) while its resource
 // sits idle with jobs waiting.
 const headIdleCap = 10 * time.Minute
+
+// untouchedVRAM: what settled running jobs on the card reserve but have never used (no VRAM
+// measured past their start-up).
+func (d *Daemon) untouchedVRAM(card int) float64 {
+	gb := 0.0
+	for _, o := range d.jobs {
+		if o.GPU && o.State == "running" && d.onCard(o, card) && o.peakVRAM == 0 && o.workSec > reserveSettle {
+			gb += d.reservedVRAM(o)
+		}
+	}
+	return gb
+}
