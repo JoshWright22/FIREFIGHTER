@@ -10,7 +10,7 @@ import (
 // exit with a type and a retry reaction (microsoft/pai src/k8s-job-exit-spec): an agent gets a next
 // step instead of a bare exit code, and firefighter learns from resource failures.
 type Failure struct {
-	Kind  string `json:"kind"`  // vram | ram | disk | missing | network | docker | crash | unknown
+	Kind  string `json:"kind"`  // vram | ram | disk | missing | network | docker | crash | torch | unknown
 	Retry string `json:"retry"` // same: run it again as-is may work | change: change something first | no: it won't work as-is
 	Why   string `json:"why"`
 	Fix   string `json:"fix,omitempty"`
@@ -24,6 +24,9 @@ type exitRule struct {
 
 // Order matters: the first rule that matches wins, most specific first.
 var exitRules = []exitRule{
+	{kind: "torch", retry: "change", why: "this torch is too old for firefighter's VRAM cap (PYTORCH_CUDA_ALLOC_CONF per_process_memory_fraction)",
+		fix: "set PYTORCH_CUDA_ALLOC_CONF yourself in the command (e.g. expandable_segments:False) so firefighter leaves it alone, and cap VRAM with torch.cuda.set_per_process_memory_fraction(float(os.environ['FIREFIGHTER_VRAM_FRACTION'])); or upgrade torch",
+		re:  regexp.MustCompile(`(?i)Unrecognized CachingAllocator option|Unrecognized key.*per_process_memory_fraction`)},
 	{kind: "vram", retry: "change", why: "the GPU ran out of memory",
 		fix: "declare more VRAM (--vram), or lower the batch size; firefighter raises its learned need for this command",
 		re:  regexp.MustCompile(`(?i)CUDA out of memory|CUDA error: out of memory|OutOfMemoryError: CUDA|CUBLAS_STATUS_ALLOC_FAILED|cudaErrorMemoryAllocation|CUDA_ERROR_OUT_OF_MEMORY|hipErrorOutOfMemory|HIP out of memory|failed to allocate .* (device|GPU) memory|out of memory on device|ggml_backend_cuda_buffer_type_alloc_buffer`)},

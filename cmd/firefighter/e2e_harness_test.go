@@ -36,7 +36,9 @@ func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		binPath += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", binPath, ".").CombinedOutput(); err != nil {
+	// The release build's flags: what ships is what's tested, and Defender's machine-learning scan
+	// quarantines the default build (debug info) of this program but not the release one (12/21).
+	if out, err := exec.Command("go", "build", "-trimpath", "-ldflags", "-w", "-o", binPath, ".").CombinedOutput(); err != nil {
 		panic(string(out))
 	}
 	code := m.Run()

@@ -487,8 +487,8 @@ func wslEnv(env []string) []string {
 // gpuCapEnv caps the GPU frameworks that read their limit from the environment at the job's VRAM
 // share, unless the job set its own: CuPy's memory pool and JAX's preallocation otherwise grow to
 // the card, past the human's reserve, and the job is stopped for it (12/21: a CuPy scorer declared
-// 4 GB, held 10-15 GB and was evicted 5 times in a row beside a game). Torch reads no such
-// variable; its one line is in the stop message and `firefighter protocol`.
+// 4 GB, held 10-15 GB and was evicted 5 times in a row beside a game). Older torch reads no such
+// variable before 2.11; there its one line is in the stop message and `firefighter protocol`.
 func gpuCapEnv(env []string, capGB, totalGB float64) []string {
 	if capGB <= 0 || totalGB <= 0 {
 		return env
@@ -504,5 +504,8 @@ func gpuCapEnv(env []string, capGB, totalGB float64) []string {
 	set("CUPY_GPU_MEMORY_LIMIT", strconv.FormatInt(int64(capGB*(1<<30)), 10))
 	set("XLA_PYTHON_CLIENT_MEM_FRACTION", fmt.Sprintf("%.3f", math.Min(1, capGB/totalGB)))
 	set("TF_FORCE_GPU_ALLOW_GROWTH", "true")
+	// torch 2.11 (checked 12/21) reads its per-process fraction from its allocator config too; a
+	// torch too old to know the key fails at its first CUDA use, and the failure says what to do.
+	set("PYTORCH_CUDA_ALLOC_CONF", fmt.Sprintf("per_process_memory_fraction:%.3f", math.Min(1, capGB/totalGB)))
 	return env
 }
