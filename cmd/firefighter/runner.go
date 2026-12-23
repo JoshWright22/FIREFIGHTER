@@ -188,6 +188,17 @@ func turn(c *client.Client, t *policy.Ticket, argv []string, container string, q
 			fmt.Sprintf("FIREFIGHTER_VRAM_FRACTION=%.3f", math.Min(1, v.VRAMCapGB/v.VRAMTotalGB)))
 		cmd.Env = gpuCapEnv(cmd.Env, v.VRAMCapGB, v.VRAMTotalGB)
 	}
+	// A backstop on the whole tree's commit (the job object holds every descendant): a runaway ends
+	// in its own out-of-memory error, not the machine's.
+	sysinfo.JobCommitGB = sysinfo.CommitBackstopGB(math.Max(t.RAMGB, v.NeedRAM))
+	if s, ok := os.LookupEnv("FIREFIGHTER_JOB_COMMIT_GB"); ok { // the human's override (0: none)
+		if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 {
+			sysinfo.JobCommitGB = f
+		}
+	}
+	if sysinfo.JobCommitGB > 0 {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("FIREFIGHTER_COMMIT_LIMIT_GB=%.1f", sysinfo.JobCommitGB))
+	}
 	sysinfo.PrepareChild(cmd, argv)
 	defer sysinfo.RestoreForeground()
 	start := time.Now()

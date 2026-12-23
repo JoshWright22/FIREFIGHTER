@@ -437,6 +437,7 @@ func Contain(pid int) (func(spare func(pid int) bool), error) {
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	commitLimit(&info)
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
 		windows.CloseHandle(job)
@@ -470,8 +471,8 @@ func Contain(pid int) (func(spare func(pid int) bool), error) {
 				_ = Kill(int(p))
 			}
 		}
-		// What's left is spared: let it outlive the job.
-		info.BasicLimitInformation.LimitFlags = 0
+		// What's left is spared: let it outlive the job, with no limit.
+		info.BasicLimitInformation.LimitFlags, info.JobMemoryLimit = 0, 0
 		_, _ = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 			uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	}, nil
@@ -491,12 +492,12 @@ func containSelf() bool {
 	self.Lock()
 	defer self.Unlock()
 	if self.ok {
-		if self.info.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE == 0 {
-			// An earlier attempt spared its build servers: protect this attempt again.
-			self.info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-			_, _ = windows.SetInformationJobObject(self.job, windows.JobObjectExtendedLimitInformation,
-				uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info)))
-		}
+		// Each attempt: protected again (an earlier one may have spared its build servers), with
+		// this attempt's commit limit.
+		self.info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		commitLimit(&self.info)
+		_, _ = windows.SetInformationJobObject(self.job, windows.JobObjectExtendedLimitInformation,
+			uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info)))
 		return true
 	}
 	job, err := windows.CreateJobObject(nil, nil)
@@ -505,6 +506,7 @@ func containSelf() bool {
 	}
 	self.info = windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	self.info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+	commitLimit(&self.info)
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info))); err != nil {
 		windows.CloseHandle(job)
@@ -543,7 +545,8 @@ func releaseSelf(spare func(int) bool) {
 		}
 	}
 	if kept {
-		self.info.BasicLimitInformation.LimitFlags &^= windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		self.info.BasicLimitInformation.LimitFlags &^= windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_JOB_MEMORY
+		self.info.JobMemoryLimit = 0
 		_, _ = windows.SetInformationJobObject(self.job, windows.JobObjectExtendedLimitInformation,
 			uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info)))
 	}
@@ -697,4 +700,22 @@ func Started(pid int) {
 	if !ok {
 		_ = Resume(pid)
 	}
+}
+
+// JobCommitGB is the most commit a job's whole process tree may hold (0: no limit), set by the
+// runner before each attempt. Past it the tree's allocations fail, so a runaway tree ends with an
+// out-of-memory error of its own instead of using up the machine's commit (12/23: three orphaned
+// compiler processes of a job that declared 1.5 GB held 52 GB, the page file filled the disk and
+// Windows ran out of memory). The job object holds every descendant, re-parented or not, and keeps
+// the limit while the guard is down.
+var JobCommitGB float64
+
+func commitLimit(info *windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION) {
+	if JobCommitGB <= 0 {
+		info.BasicLimitInformation.LimitFlags &^= windows.JOB_OBJECT_LIMIT_JOB_MEMORY
+		info.JobMemoryLimit = 0
+		return
+	}
+	info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_JOB_MEMORY
+	info.JobMemoryLimit = uintptr(JobCommitGB * (1 << 30))
 }

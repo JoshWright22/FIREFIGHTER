@@ -746,3 +746,18 @@ func (s Snapshot) CommitRoomGB() float64 {
 	}
 	return max(s.CommitLimitGB, s.CommitMaxGB) - s.CommitUsedGB
 }
+
+// CommitBackstopGB is the commit limit for one job's tree: half of the most commit this machine can
+// give (RAM plus the page files at their largest), never under 80% of RAM or twice what the job
+// declared. A backstop against a runaway tree, far above any job that fits here; 0 when unknown.
+func CommitBackstopGB(declaredGB float64) float64 {
+	limit, _, most := commit()
+	ram := 0.0
+	if m, err := mem.VirtualMemory(); err == nil {
+		ram = float64(m.Total) / (1 << 30)
+	}
+	if limit <= 0 || ram <= 0 {
+		return 0
+	}
+	return math.Max(0.5*math.Max(limit, most), math.Max(0.8*ram, 2*declaredGB))
+}

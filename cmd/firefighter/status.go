@@ -39,6 +39,11 @@ func status(args []string) error {
 	m := s.Machine
 	p("  CPU %.1f/%.0f busy (%.1f human+other)  RAM %.1f/%.1f GB free  GPU %.0f%%  VRAM %.1f/%.1f GB",
 		m["cpu_busy"], m["cpus"], m["user_cpus"], m["ram_avail_gb"], m["ram_total_gb"], m["gpu_util"], m["vram_used_gb"], m["vram_total_gb"])
+	if lim := m["commit_limit_gb"]; lim > 0 {
+		// Commit runs out before RAM when programs reserve memory they don't touch (12/23: 7.2 GB
+		// RAM free while commit was at 0 and the page file had filled the disk).
+		p("  commit %.1f/%.1f GB free (memory programs reserved; at 0 Windows reports out of memory)", lim-m["commit_used_gb"], lim)
+	}
 	if s.VM != nil && s.VM.HostGB >= 1 {
 		if s.VM.Guest {
 			p("  WSL/Docker VM: holds %.1f GB of RAM, uses %.1f GB; %.1f GB is file cache FIREFIGHTER reclaims before touching a job", s.VM.HostGB, s.VM.UsedGB, s.VM.CacheGB)

@@ -53,7 +53,12 @@ firefighter extend <id> 15                                             # running
 ```
 
 In the foreground, `run` waits for a turn, runs the command in your environment and passes its
-output through. It prints a receipt for each completed attempt and returns the final exit code:
+output through. On Windows the job's whole process tree (re-parented grandchildren too) may hold at
+most `FIREFIGHTER_COMMIT_LIMIT_GB` of commit: half of what RAM and the page file can give, at least
+80% of RAM or twice `--ram`. Past it the tree's own allocations fail, so a runaway ends in its own
+out-of-memory error instead of the machine's. Set `FIREFIGHTER_JOB_COMMIT_GB` before `run` to change
+it (0: no limit). GPU jobs also get their VRAM share in CuPy's, JAX's, TensorFlow's and torch's own
+variables unless they set those themselves. It prints a receipt for each completed attempt and returns the final exit code:
 
 ```
 ◆ 3f2a91c0 nanoGPT train waiting #2, starts ~2:05 PM (in 22m): GPU turn queue

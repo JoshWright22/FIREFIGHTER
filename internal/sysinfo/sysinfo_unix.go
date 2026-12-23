@@ -87,3 +87,6 @@ func Elevated() bool { return os.Geteuid() == 0 }
 
 // Started: nothing to do outside Windows (children aren't created suspended).
 func Started(int) {}
+
+// JobCommitGB: the job tree's commit limit (Windows Job Objects only).
+var JobCommitGB float64

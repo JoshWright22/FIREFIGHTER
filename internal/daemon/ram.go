@@ -632,7 +632,8 @@ func (d *Daemon) ramPressure(now time.Time, floor float64) {
 		}
 		back := math.Max(0, j.heldRAM-j.ramGB) + d.ramMargin()
 		minHold := time.Duration(math.Min(600, 15*math.Pow(2, float64(j.holds-1)))) * time.Second
-		ok := !short && !d.reclaim.on && room >= back && now.Sub(j.heldAt) >= minHold
+		_, commitLow := d.commitTight() // free RAM alone isn't room: a suspended job still holds its commit
+		ok := !short && !commitLow && !d.reclaim.on && room >= back && now.Sub(j.heldAt) >= minHold
 		j.okSince = since(j.okSince, ok, now)
 		if ok && now.Sub(j.okSince) >= 5*time.Second && now.Sub(d.lastHold) > holdGap {
 			d.unhold(j, now, fmt.Sprintf("RAM is back (%.1f GB free)", avail))
@@ -734,10 +735,33 @@ func (d *Daemon) commitTight() (string, bool) {
 		return fmt.Sprintf("Windows commit is nearly used up (%.1f GB left with the page file at its largest)", room), true
 	}
 	cur := d.snap.CommitLimitGB - d.snap.CommitUsedGB
+	// The page file grows only into its drive's free space, measured now (the page-file maximum is
+	// read once a minute): 12/23 14:19, free RAM was back at 9.3 GB while three runaway compiler
+	// processes held 52 GB of commit, the page file had filled C: and commit reached 0; the guard
+	// itself died with it. Commit near the limit with no room to grow is tight, whatever RAM says.
+	grow := math.Max(0, d.snap.CommitMaxGB-d.snap.CommitLimitGB)
+	if pf, ok := d.pagefileDriveFree(); ok {
+		grow = math.Min(grow, math.Max(0, pf-1))
+	}
+	if cur+grow < free {
+		return fmt.Sprintf("Windows commit is at %.1f of %.1f GB and the page file can grow only %.1f GB more (its drive is nearly full)", d.snap.CommitUsedGB, d.snap.CommitLimitGB, grow), true
+	}
 	if cur < math.Max(free, 0.05*d.snap.CommitLimitGB) && (d.paging() || d.snap.RAMAvailGB < d.ramFloor()) {
 		return fmt.Sprintf("Windows commit is at %.1f of %.1f GB while RAM is short", d.snap.CommitUsedGB, d.snap.CommitLimitGB), true
 	}
 	return "", false
+}
+
+// pagefileDriveFree: the free space on the system drives (where Windows keeps the page file), the
+// least of them; ok false before the first disk reading.
+func (d *Daemon) pagefileDriveFree() (float64, bool) {
+	gb, ok := 0.0, false
+	for dr := range d.sysDrives {
+		if dk, have := d.disks[dr]; have && dk.TotalGB > 0 && (!ok || dk.FreeGB < gb) {
+			gb, ok = dk.FreeGB, true
+		}
+	}
+	return gb, ok
 }
 
 // members lists a job's live process ids.
@@ -752,6 +776,11 @@ func (d *Daemon) members(j *job) []int {
 // commitBefore orders commit victims: suspended jobs (stalled anyway) before running ones, then the
 // lowest band, then the most memory held.
 func commitBefore(a, b *job) bool {
+	// Far over what it declared first, whatever its state (12/23: a job declared 1.5 GB and its tree
+	// held 52 GB of commit with under 1 GB of working set).
+	if ao, bo := overCommit(a), overCommit(b); ao != bo {
+		return ao
+	}
 	as, bs := !a.suspended.IsZero(), !b.suspended.IsZero()
 	if as != bs {
 		return as
@@ -760,6 +789,12 @@ func commitBefore(a, b *job) bool {
 		return a.Band > b.Band
 	}
 	return math.Max(a.commitGB, math.Max(a.ramGB, a.heldRAM)) > math.Max(b.commitGB, math.Max(b.ramGB, b.heldRAM))
+}
+
+// overCommit: a job holding far more commit than its need (4x and 4 GB over).
+func overCommit(j *job) bool {
+	need := math.Max(j.NeedRAM, 0.5)
+	return j.commitGB > math.Max(4*need, need+4)
 }
 
 const (

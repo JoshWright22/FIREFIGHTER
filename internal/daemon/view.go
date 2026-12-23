@@ -406,6 +406,9 @@ func (d *Daemon) status() Status {
 	if d.user == "game" {
 		s.UserWhy = d.gameWhy
 	}
+	if d.snap.CommitLimitGB > 0 {
+		s.Machine["commit_used_gb"], s.Machine["commit_limit_gb"] = round1(d.snap.CommitUsedGB), round1(d.snap.CommitLimitGB)
+	}
 	if d.vm.HostGB > 0 {
 		vm := d.vm
 		s.VM = &vm

@@ -69,6 +69,8 @@ func helper(spec string) int {
 	}
 	f := strings.Split(spec, ":")
 	switch f[0] {
+	case "orphanhog": // orphanhog:MB:file: a grandchild whose parent exits commits MB in 64 MB steps
+		return orphanHog(f[1], strings.Join(f[2:], ":")) // the path may hold a drive letter
 	case "exit":
 		fmt.Println("helper-out")
 		n, _ := strconv.Atoi(f[1])
