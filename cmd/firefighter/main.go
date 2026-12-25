@@ -31,6 +31,8 @@ Agents queue their heavy jobs here; they take turns, and you always come first.
   firefighter amend <id> [--ram GB] [--vram GB] [--cpus N] [--minutes N] [--urgent]  change a waiting job's declarations; it keeps its place and its waiting run
   firefighter wait <id>          block until a job ends; prints its receipt and log tail
   firefighter status [--json]    the human's reserve, what's running until when, the queue, budgets
+  firefighter view [--print]     a live page of who used the CPU, memory and GPU, and every job's
+                                 wait, run and pause (local only); --print: just print its address
   firefighter forecast [--json]  what the human and each known command are expected to use, as learned
   firefighter harvest [earned <usd> | reset | approve]  the idle harvester's books and profit guard;
                                  approve: let its configured commands run (the human, from their own terminal)
@@ -100,6 +102,8 @@ func main() {
 		err = plan(args)
 	case "config":
 		err = configCmd(args)
+	case "view":
+		err = viewCmd(args)
 	case "forecast":
 		err = forecast(args)
 	case "harvest":

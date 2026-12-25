@@ -126,6 +126,8 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("POST /v1/tickets/{id}/{verb}", d.act)
 	mux.HandleFunc("POST /v1/plans", d.plan)
 	mux.HandleFunc("DELETE /v1/plans/{id}", d.unplan)
+	mux.HandleFunc("GET /view", d.viewHTML)
+	mux.HandleFunc("GET /view/data", d.viewData)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only local clients by name (defense in depth against DNS rebinding; the token already
 		// can't be sent by a page without a CORS preflight, which fails).
@@ -138,6 +140,14 @@ func (d *Daemon) routes() http.Handler {
 			return
 		}
 		// Constant time (security audit L2): no local timing side channel on the token.
+		if d.viewAllowed(r) { // the view page: read-only, its own key
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/view" || r.URL.Path == "/view/data" {
+			http.Error(w, "this page's key is old (the guard restarted): run firefighter view again", http.StatusForbidden)
+			return
+		}
 		if d.Token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Firefighter-Token")), []byte(d.Token)) != 1 { // no token set: nobody, not everybody
 			http.Error(w, "bad token", http.StatusForbidden)
 			return

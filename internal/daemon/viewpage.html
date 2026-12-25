@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>firefighter · your PC</title>
+<style>
+:root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+  --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+  --you: #6f6f6f; --warn: #fbb315; --crit: #dc3c3d; --good: #0aac23;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+    --you: #b4b4b4;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 40px; }
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
+h2 { font-size: 12px; font-weight: 600; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+.head { font-size: 20px; font-weight: 500; margin: 10px 0 4px; }
+.sub { color: var(--ink2); }
+.spacer { flex: 1; }
+.range button { background: none; border: 1px solid var(--ring); color: var(--ink2); padding: 3px 10px; border-radius: 6px; cursor: pointer; font: inherit; }
+.range button.on { color: var(--ink); border-color: var(--axis); background: var(--surface); }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 12px 14px; }
+.alert { border-left: 3px solid var(--warn); margin: 12px 0; }
+.alert b { color: var(--warn); }
+.alert div + div { margin-top: 4px; }
+.now { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0; }
+.now ul { list-style: none; margin: 0; padding: 0; }
+.now li { padding: 4px 0; border-top: 1px solid var(--grid); }
+.now li:first-child { border-top: none; }
+.now .why { color: var(--ink2); font-size: 12px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.chart h2 span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink2); }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--ink2); font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 8px; color: var(--ink2); }
+.legend span { white-space: nowrap; }
+.tl { margin-top: 12px; }
+.tlrow { display: grid; grid-template-columns: 230px 1fr; align-items: center; height: 18px; }
+.tlrow .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; color: var(--ink2); font-size: 12px; }
+.tlrow .lab b { color: var(--ink); font-weight: 500; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; font-size: 12px; max-width: 360px; display: none; z-index: 5; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+#tip table { border-collapse: collapse; }
+#tip td { padding: 1px 0; }
+#tip td.v { text-align: right; padding-left: 14px; font-variant-numeric: tabular-nums; }
+details { margin-top: 14px; }
+summary { cursor: pointer; color: var(--ink2); }
+table.nums { border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+table.nums th, table.nums td { padding: 3px 12px 3px 0; text-align: right; border-bottom: 1px solid var(--grid); }
+table.nums th:first-child, table.nums td:first-child { text-align: left; }
+.err { color: var(--crit); margin-top: 10px; }
+@media (max-width: 900px) { .now, .charts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>firefighter · your PC</h1>
+    <span class="sub" id="upd"></span>
+    <span class="spacer"></span>
+    <span class="range" id="range"><button data-h="1">1 h</button> <button data-h="6" class="on">6 h</button> <button data-h="24">24 h</button></span>
+  </header>
+  <div class="head" id="head"></div>
+  <div class="sub" id="headsub"></div>
+  <div id="err" class="err"></div>
+  <div id="alerts"></div>
+  <section class="now">
+    <div class="card"><h2>Running</h2><ul id="running"></ul></div>
+    <div class="card"><h2>Next</h2><ul id="next"></ul></div>
+    <div class="card"><h2>Holding the line</h2><ul id="holds"></ul></div>
+  </section>
+  <div class="legend" id="legend"></div>
+  <section class="charts">
+    <div class="card chart"><h2>CPU <span id="cpuT"></span></h2><svg id="cpu"></svg></div>
+    <div class="card chart"><h2>Memory <span id="ramT"></span></h2><svg id="ram"></svg></div>
+    <div class="card chart"><h2>GPU <span id="gpuT"></span></h2><svg id="gpu"></svg></div>
+    <div class="card chart"><h2>Video memory <span id="vramT"></span></h2><svg id="vram"></svg></div>
+  </section>
+  <section class="card tl">
+    <h2>Jobs</h2>
+    <div class="legend" style="margin:0 0 8px">
+      <span><i class="dot" style="background:var(--s1)"></i>running</span>
+      <span><i class="dot" style="background:var(--s1);opacity:.35"></i>paused</span>
+      <span><i class="dot" style="background:none;border:1px solid var(--axis)"></i>waiting</span>
+    </div>
+    <div id="timeline"></div>
+  </section>
+  <details class="card" style="margin-top:12px"><summary>Numbers for this window</summary><div id="table"></div></details>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+const key = new URLSearchParams(location.search).get("k") || "";
+const W = 600, H = 150, PADL = 34, PADB = 18;
+let hours = 6, hist = [], status = null, owners = {}, timer = null;
+const SLOTS = 8;
+try { owners = JSON.parse(localStorage.getItem("ff-owner-colors") || "{}"); } catch (e) { owners = {}; }
+
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+const $ = id => document.getElementById(id);
+const fmt1 = v => (Math.round(v * 10) / 10).toString();
+const hhmm = t => { const d = new Date(t * 60000); return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); };
+const label = o => o === "you" ? "You & your apps" : o === "outside" ? "Agents outside firefighter" : o;
+
+// Color follows the project, never its rank: a project keeps its slot (saved in this browser).
+function color(o) {
+  if (o === "you") return "var(--you)";
+  if (o === "outside") return "url(#hatch)";
+  if (!(o in owners)) {
+    const used = new Set(Object.values(owners));
+    let s = 1; while (used.has(s) && s < SLOTS) s++;
+    if (used.has(s)) s = 1 + (Object.keys(owners).length % SLOTS);
+    owners[o] = s;
+    try { localStorage.setItem("ff-owner-colors", JSON.stringify(owners)); } catch (e) {}
+  }
+  return "var(--s" + owners[o] + ")";
+}
+function solid(o) { return o === "outside" ? "var(--ink2)" : color(o); }
+
+async function load(full) {
+  const since = (!full && hist.length) ? hist[hist.length - 1].t : 0;
+  try {
+    const r = await fetch("/view/data?k=" + encodeURIComponent(key) + (since ? "&since=" + since : ""), {cache: "no-store"});
+    if (!r.ok) { $("err").textContent = r.status === 403 ? "This page's key is old (the guard restarted). Run: firefighter view" : "The guard answered " + r.status; return; }
+    const d = await r.json();
+    $("err").textContent = "";
+    status = d.status;
+    if (full || !since) hist = d.history || [];
+    else {
+      for (const s of (d.history || [])) {
+        if (hist.length && hist[hist.length - 1].t === s.t) hist[hist.length - 1] = s; else if (!hist.length || s.t > hist[hist.length - 1].t) hist.push(s);
+      }
+      const cut = Math.floor(Date.now() / 60000) - 24 * 60;
+      while (hist.length && hist[0].t <= cut) hist.shift();
+    }
+    draw();
+  } catch (e) { $("err").textContent = "The guard isn't answering (is it running?)"; }
+}
+
+function windowed() {
+  const end = Math.floor(Date.now() / 60000), start = end - hours * 60;
+  return {start, end, rows: hist.filter(s => s.t > start)};
+}
+
+function draw() {
+  if (!status) return;
+  const {start, end, rows} = windowed();
+  drawHead(rows);
+  drawNow();
+  // Owners in this window, most used first; "you" sits at the bottom of every stack.
+  const tot = {};
+  for (const s of rows) for (const m of [s.cpu, s.ram, s.vram, s.gpu]) for (const k in (m || {})) if (k !== "you") tot[k] = (tot[k] || 0) + m[k];
+  const projs = Object.keys(tot).sort((a, b) => tot[b] - tot[a]);
+  const order = ["you", ...projs];
+  order.forEach(color);
+  $("legend").innerHTML = order.map(o => `<span><i class="dot" style="background:${o === "outside" ? "var(--ink2)" : color(o)}"></i>${esc(label(o))}</span>`).join("")
+    + `<span><svg width="22" height="9" style="display:inline;vertical-align:0"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--ink)" stroke-dasharray="4 3"/></svg> kept free for you</span>`
+    + `<span><i class="dot" style="background:var(--warn);opacity:.45"></i>idle while jobs waited</span>`;
+  const m = status.machine || {};
+  chart("cpu", rows, start, end, order, "cpu", m.cpus || 1, s => s.cpus - s.res[0], s => s.idle[1] >= 30, v => fmt1(v) + " CPUs", "", "");
+  chart("ram", rows, start, end, order, "ram", m.ram_total_gb || 1, s => s.ram_gb - s.res[1], s => s.pages >= 10, v => fmt1(v) + " GB", "", "Windows paging");
+  chart("gpu", rows, start, end, order, "gpu", 100, null, s => s.idle[0] >= 30, v => Math.round(v) + "%", "", "");
+  chart("vram", rows, start, end, order, "vram", m.vram_total_gb || 1, s => s.vram_gb - s.res[2], s => s.idle[0] >= 30, v => fmt1(v) + " GB", "", "");
+  $("cpuT").textContent = (m.cpus || 0) + " CPUs";
+  $("ramT").textContent = fmt1(m.ram_total_gb || 0) + " GB";
+  $("gpuT").textContent = "% busy";
+  $("vramT").textContent = fmt1(m.vram_total_gb || 0) + " GB";
+  drawTimeline(rows, start, end);
+  drawTable(rows, order);
+  $("upd").textContent = "updated " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+}
+
+function drawHead(rows) {
+  const m = status.machine || {}, run = status.running || [], wait = status.waiting || [];
+  const agentRAM = run.reduce((a, j) => a + (j.ram_now_gb || 0), 0);
+  const userWord = {away: "You're away", active: "You're at the PC", game: "You're gaming", idle: "You're away"}[status.user] || ("You: " + status.user);
+  $("head").textContent = `${run.length} running · ${wait.length} waiting · ${userWord}`;
+  const gpu = m.gpu_util != null ? ` · GPU ${Math.round(m.gpu_util)}% busy` : "";
+  $("headsub").textContent = `Agents hold ${fmt1(agentRAM)} GB of ${fmt1(m.ram_total_gb || 0)} GB memory${gpu} · CPU ${fmt1(m.cpu_busy || 0)} of ${m.cpus || 0} busy` + (status.user_why ? ` · ${status.user_why}` : "");
+  const al = [];
+  for (const l of (status.idle || [])) al.push(`<div><b>⚠ Idle:</b> ${esc(l)}</div>`);
+  // The window's own count: minutes a resource sat idle while work for it waited.
+  const gi = rows.filter(s => s.idle[0] >= 30).length, ci = rows.filter(s => s.idle[1] >= 30).length;
+  if (!al.length && (gi >= 5 || ci >= 5)) {
+    if (gi >= 5) al.push(`<div><b>⚠ Idle:</b> GPU sat idle ${gi} of the last ${rows.length} min with jobs waiting.</div>`);
+    if (ci >= 5) al.push(`<div><b>⚠ Idle:</b> CPU sat idle ${ci} of the last ${rows.length} min with jobs waiting.</div>`);
+  }
+  $("alerts").innerHTML = al.length ? `<div class="card alert">${al.join("")}</div>` : "";
+}
+
+function drawNow() {
+  const run = status.running || [], wait = status.waiting || [];
+  $("running").innerHTML = run.length ? run.map(j => {
+    const until = j.eta ? `until ${esc(j.eta)}` : "";
+    const res = [j.ram_now_gb ? fmt1(j.ram_now_gb) + " GB" : "", j.gpu ? "GPU" : ""].filter(Boolean).join(" · ");
+    const why = j.paused ? `<div class="why">paused: ${esc(j.why || "")}</div>` : "";
+    return `<li><i class="dot" style="background:${solid(j.project || "default")}"></i><b>${esc(j.project || "default")}</b> ${esc(j.name)}<div class="why">${[until, res].filter(Boolean).join(" · ")}</div>${why}</li>`;
+  }).join("") : `<li class="why">Nothing</li>`;
+  $("next").innerHTML = wait.length ? wait.slice(0, 6).map(j =>
+    `<li><i class="dot" style="background:${solid(j.project || "default")}"></i><b>${esc(j.project || "default")}</b> ${esc(j.name)}${j.eta ? ` <span class="why">· starts ${esc(j.eta)}</span>` : ""}<div class="why">${esc(j.why || "")}</div></li>`).join("")
+    + (wait.length > 6 ? `<li class="why">and ${wait.length - 6} more</li>` : "") : `<li class="why">No one is waiting</li>`;
+  const holds = [...(status.limits || []), ...(status.notes || [])];
+  $("holds").innerHTML = holds.length ? holds.slice(0, 6).map(l => `<li>${esc(l)}</li>`).join("") : `<li class="why">Nothing: every job that fits is running</li>`;
+}
+
+const tx = (t, start, end) => PADL + (W - PADL) * (t - start) / (end - start);
+
+function axis(start, end) {
+  const step = hours <= 1 ? 10 : hours <= 6 ? 60 : 180;
+  let out = "";
+  for (let t = Math.ceil(start / step) * step; t <= end; t += step) {
+    const x = tx(t, start, end);
+    out += `<line x1="${x}" y1="0" x2="${x}" y2="${H - PADB}" stroke="var(--grid)"/>`;
+    out += `<text x="${x}" y="${H - 4}" text-anchor="middle">${hhmm(t)}</text>`;
+  }
+  return out;
+}
+
+function chart(id, rows, start, end, order, field, max, limit, flag, unit, _t, flagWord) {
+  const svg = $(id);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const top = Math.max(max, ...rows.map(s => order.reduce((a, o) => a + ((s[field] || {})[o] || 0), 0)));
+  const y = v => (H - PADB) - (H - PADB - 4) * v / top;
+  let g = `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--surface)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--ink2)" stroke-width="2"/></pattern></defs>`;
+  g += axis(start, end);
+  for (const v of [0.5, 1]) g += `<line x1="${PADL}" y1="${y(top * v)}" x2="${W}" y2="${y(top * v)}" stroke="var(--grid)"/><text x="${PADL - 4}" y="${y(top * v) + 4}" text-anchor="end">${unit(top * v).replace(/ .*/, "")}</text>`;
+  // Flagged minutes (idle with jobs waiting; Windows paging) as a band behind the stack.
+  const fw = Math.max(1, (W - PADL) / (end - start));
+  for (const s of rows) if (flag && flag(s)) g += `<rect x="${tx(s.t - 1, start, end)}" y="0" width="${fw}" height="${H - PADB}" fill="${id === "ram" ? "var(--crit)" : "var(--warn)"}" opacity=".22"><title>${flagWord || "idle while jobs waited"}</title></rect>`;
+  // Stacked areas; a gap of more than 2 minutes (guard off) breaks them.
+  const runs = [];
+  let cur = [];
+  for (const s of rows) {
+    if (cur.length && s.t - cur[cur.length - 1].t > 2) { runs.push(cur); cur = []; }
+    cur.push(s);
+  }
+  if (cur.length) runs.push(cur);
+  for (const run of runs) {
+    const base = run.map(() => 0);
+    for (const o of order) {
+      const vals = run.map(s => (s[field] || {})[o] || 0);
+      if (!vals.some(v => v > 0)) continue;
+      const tops = vals.map((v, i) => base[i] + v);
+      let d = "";
+      run.forEach((s, i) => { d += (i ? "L" : "M") + tx(s.t - 1, start, end).toFixed(1) + "," + y(tops[i]).toFixed(1) + "L" + tx(s.t, start, end).toFixed(1) + "," + y(tops[i]).toFixed(1); });
+      for (let i = run.length - 1; i >= 0; i--) d += "L" + tx(run[i].t, start, end).toFixed(1) + "," + y(base[i]).toFixed(1) + "L" + tx(run[i].t - 1, start, end).toFixed(1) + "," + y(base[i]).toFixed(1);
+      g += `<path d="${d}Z" fill="${color(o)}" stroke="var(--surface)" stroke-width="1"/>`;
+      tops.forEach((v, i) => base[i] = v);
+    }
+    if (limit) {
+      let d = "";
+      run.forEach((s, i) => { const v = Math.max(0, limit(s)); d += (i ? "L" : "M") + tx(s.t - 1, start, end).toFixed(1) + "," + y(v).toFixed(1) + "L" + tx(s.t, start, end).toFixed(1) + "," + y(v).toFixed(1); });
+      g += `<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="4 3" opacity=".8"/>`;
+    }
+  }
+  g += `<line x1="${PADL}" y1="${H - PADB}" x2="${W}" y2="${H - PADB}" stroke="var(--axis)"/>`;
+  g += `<line class="xh" x1="0" y1="0" x2="0" y2="${H - PADB}" stroke="var(--ink)" opacity="0"/>`;
+  g += `<rect x="${PADL}" y="0" width="${W - PADL}" height="${H - PADB}" fill="transparent" class="hit"/>`;
+  svg.innerHTML = g;
+  const hit = svg.querySelector(".hit");
+  hit.onmousemove = ev => {
+    const r = svg.getBoundingClientRect();
+    const t = start + Math.round((ev.clientX - r.left) / r.width * W - PADL) / (W - PADL) * (end - start);
+    const s = nearest(rows, Math.ceil(t));
+    document.querySelectorAll(".xh").forEach(l => { const x = tx(s ? s.t - 0.5 : t, start, end); l.setAttribute("x1", x); l.setAttribute("x2", x); l.setAttribute("opacity", ".5"); });
+    if (!s) return hideTip();
+    const vals = order.map(o => [o, (s[field] || {})[o] || 0]).filter(v => v[1] > 0).reverse();
+    let h = `<div style="margin-bottom:4px"><b>${hhmm(s.t - 1)}</b> <span class="sub">${esc({away: "you were away", active: "you were at the PC", game: "you were gaming"}[s.u] || s.u || "")}</span></div><table>`;
+    for (const [o, v] of vals) h += `<tr><td><i class="dot" style="background:${solid(o)}"></i>${esc(label(o))}</td><td class="v">${unit(v)}</td></tr>`;
+    if (limit) h += `<tr><td class="sub">kept free for you</td><td class="v sub">${unit(Math.max(0, max - limit(s)))}</td></tr>`;
+    h += `</table>`;
+    const w = s.wait[0] + s.wait[1];
+    if (w) h += `<div class="sub" style="margin-top:4px">${w} waiting${flag && flag(s) ? " · " + (flagWord || "sat idle while they waited") : ""}</div>`;
+    showTip(ev, h);
+  };
+  hit.onmouseleave = () => { hideTip(); document.querySelectorAll(".xh").forEach(l => l.setAttribute("opacity", "0")); };
+}
+
+function nearest(rows, t) {
+  let lo = 0, hi = rows.length - 1, best = null;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (rows[mid].t < t) lo = mid + 1; else { best = rows[mid]; hi = mid - 1; } }
+  if (best && best.t - t <= 1) return best;
+  const prev = rows[lo - 1];
+  return prev && t - prev.t <= 1 ? prev : null;
+}
+
+function drawTimeline(rows, start, end) {
+  // Each job's runs of one state, with its reason carried forward from its last change.
+  const jobs = new Map();
+  for (const s of rows) for (const mk of (s.jobs || [])) {
+    let j = jobs.get(mk.id);
+    if (!j) { j = {id: mk.id, p: mk.p || "default", n: mk.n || mk.id, g: mk.g, segs: [], why: "", first: s.t, last: s.t}; jobs.set(mk.id, j); }
+    if (mk.w) j.why = mk.w === "-" ? "" : mk.w;
+    const seg = j.segs[j.segs.length - 1];
+    const st = mk.s === "starting" ? "running" : mk.s;
+    if (seg && seg.s === st && seg.why === j.why && s.t - seg.b <= 2) seg.b = s.t;
+    else j.segs.push({s: st, a: s.t - 1, b: s.t, why: j.why});
+    j.last = s.t;
+  }
+  const done = {};
+  for (const r of (status.recent || [])) done[r.id] = r;
+  let list = [...jobs.values()].sort((a, b) => a.p.localeCompare(b.p) || a.first - b.first);
+  const more = Math.max(0, list.length - 60);
+  if (more) list = list.sort((a, b) => b.last - a.last).slice(0, 60).sort((a, b) => a.p.localeCompare(b.p) || a.first - b.first);
+  const TW = 1000;
+  let h = "";
+  for (const j of list) {
+    const c = solid(j.p);
+    let segs = "";
+    for (const sg of j.segs) {
+      const x = (TW * (sg.a - start) / (end - start)).toFixed(1), w = Math.max(1.5, TW * (sg.b - sg.a) / (end - start)).toFixed(1);
+      const tip = esc(`${sg.s}${sg.why ? ": " + sg.why : ""} · ${hhmm(sg.a)}–${hhmm(sg.b)}`);
+      if (sg.s === "waiting") segs += `<rect x="${x}" y="6" width="${w}" height="6" rx="2" fill="none" stroke="var(--axis)" data-tip="${tip}"/>`;
+      else segs += `<rect x="${x}" y="3" width="${w}" height="12" rx="3" fill="${c}" opacity="${sg.s === "paused" ? .35 : 1}" data-tip="${tip}"/>`;
+    }
+    const r = done[j.id];
+    const end2 = r ? ` · ${esc(r.outcome || "done")}` : "";
+    h += `<div class="tlrow"><div class="lab" title="${esc(j.p + " · " + j.n)}"><i class="dot" style="background:${c}"></i><b>${esc(j.p)}</b> ${esc(j.n)}${end2}</div><svg viewBox="0 0 ${TW} 18" preserveAspectRatio="none" height="18">${segs}</svg></div>`;
+  }
+  if (more) h += `<div class="sub" style="margin-top:6px">and ${more} older jobs</div>`;
+  if (!list.length) h = `<div class="sub">No jobs in this window${hist.length ? "" : " (history starts now: the guard records a line a minute)"}</div>`;
+  $("timeline").innerHTML = h;
+  $("timeline").querySelectorAll("[data-tip]").forEach(el => {
+    el.onmousemove = ev => showTip(ev, esc(el.closest(".tlrow").querySelector(".lab").title) + "<div class='sub'>" + el.dataset.tip + "</div>");
+    el.onmouseleave = hideTip;
+  });
+}
+
+function drawTable(rows, order) {
+  // Per owner: CPU-hours, average GB of memory, GPU-hours (at 100%), average GB of video memory.
+  if (!rows.length) { $("table").innerHTML = ""; return; }
+  const n = rows.length;
+  let h = `<table class="nums"><tr><th>who</th><th>CPU hours</th><th>memory, avg GB</th><th>GPU hours</th><th>video memory, avg GB</th></tr>`;
+  for (const o of order) {
+    const sum = f => rows.reduce((a, s) => a + ((s[f] || {})[o] || 0), 0);
+    h += `<tr><td>${esc(label(o))}</td><td>${fmt1(sum("cpu") / 60)}</td><td>${fmt1(sum("ram") / n)}</td><td>${fmt1(sum("gpu") / 100 / 60)}</td><td>${fmt1(sum("vram") / n)}</td></tr>`;
+  }
+  const gi = rows.filter(s => s.idle[0] >= 30).length, ci = rows.filter(s => s.idle[1] >= 30).length, pg = rows.filter(s => s.pages >= 10).length;
+  h += `</table><p class="sub">${n} minutes recorded · GPU idle with jobs waiting ${gi} min · CPU idle with jobs waiting ${ci} min · Windows paging ${pg} min</p>`;
+  $("table").innerHTML = h;
+}
+
+function showTip(ev, html) {
+  const t = $("tip");
+  t.innerHTML = html; t.style.display = "block";
+  const x = Math.min(ev.clientX + 14, innerWidth - t.offsetWidth - 8), y = Math.min(ev.clientY + 14, innerHeight - t.offsetHeight - 8);
+  t.style.left = x + "px"; t.style.top = y + "px";
+}
+function hideTip() { $("tip").style.display = "none"; }
+
+$("range").onclick = ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  hours = +b.dataset.h;
+  document.querySelectorAll("#range button").forEach(x => x.classList.toggle("on", x === b));
+  draw();
+};
+// Next to nothing while open: one small request every 15 s, none while the tab is hidden.
+function schedule() { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) load(false); }, 15000); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
+window.addEventListener("resize", () => draw());
+load(true); schedule();
+</script>
+</body>
+</html>

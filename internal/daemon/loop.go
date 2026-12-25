@@ -197,6 +197,7 @@ func (d *Daemon) step(snap sysinfo.Snapshot, meas map[string]measured, rogues []
 	d.refreshBackground(now)
 	d.admit(now)
 	d.sampleUtil(now, dt.Seconds())
+	d.sampleHistory(now, dt.Seconds())
 	d.harvester(now)
 	if now.Sub(d.saveAt) > 10*time.Second {
 		d.saveAt = now

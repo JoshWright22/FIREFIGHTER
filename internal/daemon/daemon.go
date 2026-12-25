@@ -45,7 +45,13 @@ type Daemon struct {
 	vramLow        time.Time
 	names          map[string]bool
 	namesAt        time.Time
-	foreign        map[string]float64   // non-job GPU users -> %
+	foreign        map[string]float64 // non-job GPU users -> %
+	hist           []Sample           // the last day, a sample a minute (history.go)
+	histLoaded     bool
+	histAppended   int
+	histAcc        histAcc
+	lastWhy        map[string]string
+	histErrAt      time.Time
 	outSince       map[string]time.Time // when each busy non-job GPU user was first seen busy
 	lastKill       time.Time            // critical-RAM kills wait for the last one to free its memory
 	ramBase        float64              // the least RAM in use outside jobs lately: the machine never frees it

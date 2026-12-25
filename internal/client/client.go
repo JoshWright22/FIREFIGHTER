@@ -320,3 +320,8 @@ func parts(v string) [3]int {
 	}
 	return out
 }
+
+// ViewURL is the address of the guard's local view page (read-only, its own key).
+func (c *Client) ViewURL() string {
+	return fmt.Sprintf("http://127.0.0.1:%d/view?k=%s", c.ep.Port, daemon.ViewKey(c.ep.Token))
+}
