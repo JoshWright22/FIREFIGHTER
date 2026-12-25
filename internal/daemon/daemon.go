@@ -250,7 +250,7 @@ func (d *Daemon) openJobs(now time.Time) map[string]OpenJob {
 				paused += now.Sub(j.pausedAt) // paused right now: the next guard resumes it
 			}
 			open[id] = OpenJob{Client: j.ClientPID, ClientAt: j.clientAt, Seen: now, WorkSec: j.workBefore + j.workSec, NetDone: j.netDone,
-				Started: j.Started, PausedSec: paused.Seconds()}
+				Started: j.Started, PausedSec: paused.Seconds(), Created: j.Created}
 		}
 	}
 	return open

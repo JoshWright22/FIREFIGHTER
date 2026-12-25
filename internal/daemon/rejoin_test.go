@@ -19,6 +19,9 @@ func TestRunningJobsKeepTheirStartAndPausesAcrossARestart(t *testing.T) {
 	if !o.Started.Equal(j.Started) {
 		t.Fatalf("start saved: %v, want %v", o.Started, j.Started)
 	}
+	if !o.Created.Equal(j.Created) {
+		t.Fatalf("queue time saved: %v, want %v", o.Created, j.Created)
+	}
 	if o.PausedSec != 7*60 {
 		t.Fatalf("paused time saved, the current pause too: %.0f s, want 420", o.PausedSec)
 	}

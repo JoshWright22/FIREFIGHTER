@@ -99,6 +99,19 @@ func TestDaemonRestartKeepsGoverningRunningJob(t *testing.T) {
 			t.Fatalf("job lost across daemon restart: %d\n%s\n%s", code, out, readFile(log))
 		}
 	}
+	// 12/25: its receipt said "waited -41.8" (the run from the old start, the wait from the new guard).
+	eventually(t, "receipt", 15*time.Second, func() bool {
+		rs, _ := e.status()["recent"].([]any)
+		for _, r := range rs {
+			if m := r.(map[string]any); m["id"] == id {
+				if w, _ := m["waited_minutes"].(float64); w < 0 {
+					t.Fatalf("the rejoined job's receipt has a negative wait: %v", m)
+				}
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func TestPlansShowInStatus(t *testing.T) {

@@ -256,6 +256,12 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 			// 12/21 10:57: a guard restart moved a 45-minute job's lease end by 30 minutes and
 			// taught the history a run 30 minutes short. It keeps the start it had.
 			t.Started = prev.Started
+			// And its queue time: a receipt said "waited -41.8" (12/25), the run measured from the
+			// old start and the wait from the new guard's.
+			t.Created = prev.Started
+			if !prev.Created.IsZero() && prev.Created.Before(prev.Started) {
+				t.Created = prev.Created
+			}
 		}
 	}
 	j := newJob(&t)
