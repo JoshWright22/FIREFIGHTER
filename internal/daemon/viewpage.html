@@ -113,6 +113,8 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;
 const $ = id => document.getElementById(id);
 const fmt1 = v => (Math.round(v * 10) / 10).toString();
 const hhmm = t => { const d = new Date(t * 60000); return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); };
+// The reasons the guard gives are long (every term of the sum); the page shows the head, the whole on hover.
+const short = t => { t = String(t || ""); let c = t.search(/ = | \(| \[/); if (c > 0) t = t.slice(0, c); if (t.length > 110) t = t.slice(0, t.lastIndexOf(" ", 106)) + "…"; return t; };
 const label = o => o === "you" ? "You & your apps" : o === "outside" ? "Agents outside firefighter" : o;
 
 // Color follows the project, never its rank: a project keeps its slot (saved in this browser).
@@ -167,7 +169,7 @@ function draw() {
   const order = ["you", ...projs];
   order.forEach(color);
   $("legend").innerHTML = order.map(o => `<span><i class="dot" style="background:${o === "outside" ? "var(--ink2)" : color(o)}"></i>${esc(label(o))}</span>`).join("")
-    + `<span><svg width="22" height="9" style="display:inline;vertical-align:0"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--ink)" stroke-dasharray="4 3"/></svg> kept free for you</span>`
+    + `<span><i style="display:inline-block;width:20px;border-top:2px dashed var(--ink);vertical-align:3px;margin-right:6px"></i>kept free for you</span>`
     + `<span><i class="dot" style="background:var(--warn);opacity:.45"></i>idle while jobs waited</span>`;
   const m = status.machine || {};
   chart("cpu", rows, start, end, order, "cpu", m.cpus || 1, s => s.cpus - s.res[0], s => s.idle[1] >= 30, v => fmt1(v) + " CPUs", "", "");
@@ -180,18 +182,28 @@ function draw() {
   $("vramT").textContent = fmt1(m.vram_total_gb || 0) + " GB";
   drawTimeline(rows, start, end);
   drawTable(rows, order);
-  $("upd").textContent = "updated " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+  const rec = hist.length && hist[0].t > start ? ` · recording since ${hhmm(hist[0].t - 1)}` : "";
+  $("upd").textContent = "updated " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}) + rec;
 }
 
 function drawHead(rows) {
   const m = status.machine || {}, run = status.running || [], wait = status.waiting || [];
   const agentRAM = run.reduce((a, j) => a + (j.ram_now_gb || 0), 0);
-  const userWord = {away: "You're away", active: "You're at the PC", game: "You're gaming", idle: "You're away"}[status.user] || ("You: " + status.user);
+  const userWord = {away: "You're away", active: "You're at the PC", present: "You're at the PC", game: "You're gaming", idle: "You're away"}[status.user] || ("You: " + status.user);
   $("head").textContent = `${run.length} running · ${wait.length} waiting · ${userWord}`;
   const gpu = m.gpu_util != null ? ` · GPU ${Math.round(m.gpu_util)}% busy` : "";
   $("headsub").textContent = `Agents hold ${fmt1(agentRAM)} GB of ${fmt1(m.ram_total_gb || 0)} GB memory${gpu} · CPU ${fmt1(m.cpu_busy || 0)} of ${m.cpus || 0} busy` + (status.user_why ? ` · ${status.user_why}` : "");
   const al = [];
-  for (const l of (status.idle || [])) al.push(`<div><b>⚠ Idle:</b> ${esc(l)}</div>`);
+  for (const l of (status.idle || [])) {
+    const [head, rest] = l.split("; now ");
+    al.push(`<div title="${esc(l)}"><b>⚠ Idle:</b> ${esc(head)}${rest ? ". First in line: " + esc(short(rest)) : ""}</div>`);
+  }
+  // What would free it, when memory is what holds the line: how the free RAM is spoken for.
+  const forJobs = m.ram_for_jobs_gb, keep = m.ram_reserve_gb, free = m.ram_avail_gb;
+  if (al.length && forJobs != null && forJobs < 1 && free != null) {
+    const held = Math.max(0, free - keep - Math.max(0, forJobs));
+    al.push(`<div>Memory is what holds it: ${fmt1(free)} GB free, ${fmt1(keep)} GB kept for you` + (held >= 0.5 ? `, ${fmt1(held)} promised to running jobs in case they grow (they use ${fmt1(agentRAM)} GB now)` : "") + `.</div>`);
+  }
   // The window's own count: minutes a resource sat idle while work for it waited.
   const gi = rows.filter(s => s.idle[0] >= 30).length, ci = rows.filter(s => s.idle[1] >= 30).length;
   if (!al.length && (gi >= 5 || ci >= 5)) {
@@ -206,14 +218,14 @@ function drawNow() {
   $("running").innerHTML = run.length ? run.map(j => {
     const until = j.eta ? `until ${esc(j.eta)}` : "";
     const res = [j.ram_now_gb ? fmt1(j.ram_now_gb) + " GB" : "", j.gpu ? "GPU" : ""].filter(Boolean).join(" · ");
-    const why = j.paused ? `<div class="why">paused: ${esc(j.why || "")}</div>` : "";
+    const why = j.paused ? `<div class="why" title="${esc(j.why || "")}">paused: ${esc(short(j.why))}</div>` : "";
     return `<li><i class="dot" style="background:${solid(j.project || "default")}"></i><b>${esc(j.project || "default")}</b> ${esc(j.name)}<div class="why">${[until, res].filter(Boolean).join(" · ")}</div>${why}</li>`;
   }).join("") : `<li class="why">Nothing</li>`;
   $("next").innerHTML = wait.length ? wait.slice(0, 6).map(j =>
-    `<li><i class="dot" style="background:${solid(j.project || "default")}"></i><b>${esc(j.project || "default")}</b> ${esc(j.name)}${j.eta ? ` <span class="why">· starts ${esc(j.eta)}</span>` : ""}<div class="why">${esc(j.why || "")}</div></li>`).join("")
+    `<li><i class="dot" style="background:${solid(j.project || "default")}"></i><b>${esc(j.project || "default")}</b> ${esc(j.name)}${j.eta ? ` <span class="why">· starts ${esc(j.eta)}</span>` : ""}<div class="why" title="${esc(j.why || "")}">${esc(short(j.why))}</div></li>`).join("")
     + (wait.length > 6 ? `<li class="why">and ${wait.length - 6} more</li>` : "") : `<li class="why">No one is waiting</li>`;
   const holds = [...(status.limits || []), ...(status.notes || [])];
-  $("holds").innerHTML = holds.length ? holds.slice(0, 6).map(l => `<li>${esc(l)}</li>`).join("") : `<li class="why">Nothing: every job that fits is running</li>`;
+  $("holds").innerHTML = holds.length ? holds.slice(0, 6).map(l => `<li title="${esc(l)}">${esc(short(l))}</li>`).join("") : `<li class="why">Nothing: every job that fits is running</li>`;
 }
 
 const tx = (t, start, end) => PADL + (W - PADL) * (t - start) / (end - start);
@@ -278,7 +290,7 @@ function chart(id, rows, start, end, order, field, max, limit, flag, unit, _t, f
     document.querySelectorAll(".xh").forEach(l => { const x = tx(s ? s.t - 0.5 : t, start, end); l.setAttribute("x1", x); l.setAttribute("x2", x); l.setAttribute("opacity", ".5"); });
     if (!s) return hideTip();
     const vals = order.map(o => [o, (s[field] || {})[o] || 0]).filter(v => v[1] > 0).reverse();
-    let h = `<div style="margin-bottom:4px"><b>${hhmm(s.t - 1)}</b> <span class="sub">${esc({away: "you were away", active: "you were at the PC", game: "you were gaming"}[s.u] || s.u || "")}</span></div><table>`;
+    let h = `<div style="margin-bottom:4px"><b>${hhmm(s.t - 1)}</b> <span class="sub">${esc({away: "you were away", active: "you were at the PC", present: "you were at the PC", game: "you were gaming"}[s.u] || s.u || "")}</span></div><table>`;
     for (const [o, v] of vals) h += `<tr><td><i class="dot" style="background:${solid(o)}"></i>${esc(label(o))}</td><td class="v">${unit(v)}</td></tr>`;
     if (limit) h += `<tr><td class="sub">kept free for you</td><td class="v sub">${unit(Math.max(0, max - limit(s)))}</td></tr>`;
     h += `</table>`;
