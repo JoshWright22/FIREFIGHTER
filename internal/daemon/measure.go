@@ -104,6 +104,7 @@ func (d *Daemon) applyMeasurements(meas map[string]measured, now time.Time, dt t
 			gpuJobs = append(gpuJobs, j)
 		}
 		j.peakRAM = math.Max(j.peakRAM, j.ramGB)
+		j.trackHold(dt.Seconds())
 		j.peakVRAM = math.Max(j.peakVRAM, j.vramGB)
 	}
 	// Jobs the per-process counters can't see (a card without them, or a container's processes,

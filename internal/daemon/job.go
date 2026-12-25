@@ -30,6 +30,7 @@ type job struct {
 	gpuUtil      float64
 	peakVRAM     float64
 	peakRAM      float64
+	ramHold      float64 // its recent peak: rises with it at once, falls back to what it holds with ramHoldHalfLife
 	charged      float64
 	overrun      bool
 	granted      time.Time

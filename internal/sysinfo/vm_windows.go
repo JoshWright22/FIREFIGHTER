@@ -365,3 +365,9 @@ func processMemoryCounters(h windows.Handle) *[10]uintptr {
 	}
 	return &pmc
 }
+
+// TrimSelf empties this process's own working set (an idle helper, such as an agent's MCP server,
+// gives its pages back; they return if it is used again).
+func TrimSelf() {
+	_, _, _ = setProcessWorkingSetSizeEx.Call(uintptr(windows.CurrentProcess()), ^uintptr(0), ^uintptr(0), 0)
+}

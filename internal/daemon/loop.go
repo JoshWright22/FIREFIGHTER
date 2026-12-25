@@ -126,6 +126,7 @@ func (d *Daemon) Run() {
 			f()
 		}
 		scan("rogues", func() { rogues = d.findRogues(now, cfg, snap, governed) })
+		scan("agent programs", func() { d.refreshAgentPrograms(now, cfg, governed) })
 		scan("human CPU", func() { d.measureHumanCPU(now, cfg, governed) })
 		scan("process storms", func() { d.scanStorms(now, cfg, governed) })
 		scan("docker", func() { d.refreshDocker(now) })

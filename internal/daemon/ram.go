@@ -145,6 +145,21 @@ func (d *Daemon) ramMost() float64 {
 // reserveSettle, so a job that asked for 12 GB and settled at 7 lets the next job in within minutes
 // (12/20: agent-loop-lab's CPU sat idle 37 of 60 minutes behind reservations its jobs never used).
 // A job that grows later is what the RAM ladder is for.
+// ramHoldHalfLife: how fast a settled job's reservation falls back to what it holds once it has
+// shrunk (a model loaded and moved to the GPU, a data load done). If it grows again, the RAM ladder
+// suspends the newest job first; the human's reserve is never part of it.
+const ramHoldHalfLife = 600.0
+
+// trackHold follows the job's recent peak: up at once, down to what it holds by half every
+// ramHoldHalfLife seconds.
+func (j *job) trackHold(dt float64) {
+	if j.ramGB >= j.ramHold || dt <= 0 {
+		j.ramHold = math.Max(j.ramHold, j.ramGB)
+		return
+	}
+	j.ramHold = j.ramGB + (j.ramHold-j.ramGB)*math.Exp2(-dt/ramHoldHalfLife)
+}
+
 func (d *Daemon) reservedRAM(j *job) float64 {
 	need := j.NeedRAM
 	if j.held == "ram" && time.Since(j.heldAt) < heldRoomFor {
@@ -160,7 +175,9 @@ func (d *Daemon) reservedRAM(j *job) float64 {
 		// Settled: what it measurably peaked at (+15% to grow into) is all it reserves, declared or
 		// not (Josh 12/20: run now, and stop jobs from lagging the machine rather than from
 		// starting). If it grows after all, the RAM ladder suspends the newest job first.
-		need = math.Min(need, j.peakRAM*(1+usage.SafetyMargin))
+		// Its recent peak, not its all-time one: 12/25 a ComfyUI server peaked at 1 GB loading,
+		// then held 0.1 GB for an hour with 1.0 GB still kept for it and 20 jobs waiting on RAM.
+		need = math.Min(need, math.Max(j.ramHold, j.ramGB)*(1+usage.SafetyMargin))
 		if d.idleBackfill {
 			return 0 // the machine sits idle with jobs waiting: only what it really holds counts
 		}

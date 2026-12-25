@@ -74,3 +74,6 @@ func StartOutsideJobs(string, string) error { return errors.ErrUnsupported }
 
 // PrivateGB: Windows' commit; elsewhere 0 (the RAM rules cover it).
 func PrivateGB([]int) float64 { return 0 }
+
+// TrimSelf: the kernel reclaims an idle process's pages by itself here.
+func TrimSelf() {}

@@ -16,6 +16,7 @@ func TestHistoryRecordsWhoUsedWhatEachMinute(t *testing.T) {
 	run.cpuNow, run.vramGB, run.gpuUtil = 4, 5, 70
 	w := d.addWaiting("scorer", 40, 30, time.Minute)
 	d.snap.CPUBusy, d.snap.GPUs[0].UsedGB, d.snap.GPUs[0].Util = 6, 7, 90
+	d.agentProgs = map[string]float64{"hub-apply": 2} // its headless Chrome, outside every job: not the human's
 	m0 := time.Unix((time.Now().Unix()/60)*60, 0)
 	for s := 0; s < 60; s += 2 {
 		d.sampleHistory(m0.Add(time.Duration(s)*time.Second), 2)
@@ -25,7 +26,7 @@ func TestHistoryRecordsWhoUsedWhatEachMinute(t *testing.T) {
 		t.Fatalf("%d samples", len(d.hist))
 	}
 	s := d.hist[0]
-	if s.CPU["p"] != 4 || s.CPU["you"] != 2 || s.Mem["p"] != 6 || s.Mem["you"] != 6 || s.VMem["p"] != 5 || s.VMem["you"] != 2 || s.GPU["you"] != 20 {
+	if s.CPU["p"] != 4 || s.CPU["you"] != 2 || s.Mem["p"] != 6 || s.Mem["you"] != 4 || s.Mem["outside"] != 2 || s.Out["hub-apply"] != 2 || s.VMem["p"] != 5 || s.VMem["you"] != 2 || s.GPU["you"] != 20 {
 		t.Fatalf("who used what: %+v", s)
 	}
 	if s.Wait != [2]int{1, 0} || s.Res[1] != round1(d.ramFloor()) || s.RAM != 32 {

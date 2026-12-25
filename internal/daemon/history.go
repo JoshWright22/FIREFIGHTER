@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JoshWright22/firefighter/internal/config"
+	"github.com/JoshWright22/firefighter/internal/sysinfo"
 )
 
 // historyKeep is how much history is kept, in minutes (one day).
@@ -37,6 +38,8 @@ type Sample struct {
 	Idle  [2]float64         `json:"idle"`            // seconds of the minute the GPU, CPU sat idle with jobs waiting for it
 	Pages float64            `json:"pages,omitempty"` // seconds of the minute Windows was paging hard
 	Jobs  []Mark             `json:"jobs,omitempty"`
+	// Out: RAM agents' own programs held outside every job, by project (in Mem as "outside").
+	Out map[string]float64 `json:"out,omitempty"`
 }
 
 // Mark is where one job stood at a minute's end. W (why) is sent only when it changed since the
@@ -55,6 +58,7 @@ type histAcc struct {
 	minute           int64
 	dt               float64
 	cpu, mem, vm, gp map[string]float64
+	out              map[string]float64
 	res              [3]float64
 	idle             [2]float64
 	pages            float64
@@ -142,7 +146,7 @@ func (d *Daemon) sampleHistory(now time.Time, dt float64) {
 		if a.minute != 0 && a.dt > 0 {
 			d.recordMinute(now)
 		}
-		*a = histAcc{minute: m, cpu: map[string]float64{}, mem: map[string]float64{}, vm: map[string]float64{}, gp: map[string]float64{}}
+		*a = histAcc{minute: m, cpu: map[string]float64{}, mem: map[string]float64{}, vm: map[string]float64{}, gp: map[string]float64{}, out: map[string]float64{}}
 	}
 	a.dt += dt
 	var jc, jm, jv, jg float64
@@ -159,7 +163,13 @@ func (d *Daemon) sampleHistory(now time.Time, dt float64) {
 	}
 	vt, vu := d.snap.VRAMTotal()
 	a.cpu["you"] += math.Max(0, d.snap.CPUBusy-jc) * dt
-	a.mem["you"] += math.Max(0, d.snap.RAMTotalGB-d.snap.RAMAvailGB-jm) * dt
+	progs := 0.0
+	for p, gb := range d.agentProgs {
+		a.out[p] += gb * dt
+		progs += gb
+	}
+	a.mem["outside"] += progs * dt
+	a.mem["you"] += math.Max(0, d.snap.RAMTotalGB-d.snap.RAMAvailGB-jm-progs) * dt
 	a.vm["you"] += math.Max(0, vu-jv) * dt
 	a.gp["you"] += math.Max(0, d.snap.GPUUtil()-jg) * dt
 	a.cpus, a.ram, a.vram = float64(d.snap.CPUs), d.snap.RAMTotalGB, vt
@@ -189,7 +199,7 @@ func (d *Daemon) recordMinute(now time.Time) {
 		return out
 	}
 	s := Sample{T: a.minute, User: d.user, CPUs: a.cpus, RAM: round1(a.ram), VRAM: round1(a.vram),
-		CPU: avg(a.cpu, 10), Mem: avg(a.mem, 10), VMem: avg(a.vm, 10), GPU: avg(a.gp, 1)}
+		CPU: avg(a.cpu, 10), Mem: avg(a.mem, 10), VMem: avg(a.vm, 10), GPU: avg(a.gp, 1), Out: avg(a.out, 10)}
 	for i := range a.res {
 		s.Res[i] = round1(a.res[i] / a.dt)
 	}
@@ -282,4 +292,49 @@ func (d *Daemon) historySince(since time.Time) []Sample {
 		out = append(out, s)
 	}
 	return out
+}
+
+// agentRoot is an agent CLI session, as last seen: its start and the project it works in.
+type agentRoot struct {
+	created int64
+	project string
+}
+
+// refreshAgentPrograms measures, every 30 s and outside the lock, the RAM agents' own programs hold
+// outside every job: the CLIs, their MCP servers, browsers and tools (12/25: an apply bot's headless
+// Chrome, 40 processes and 2.5 GB since 8 AM, showed as the human's own use). It changes no rule:
+// it is what the view and status show apart from the human's apps.
+func (d *Daemon) refreshAgentPrograms(now time.Time, c config.Config, governed map[int]bool) {
+	if now.Sub(d.agentProgAt) < 30*time.Second {
+		return
+	}
+	d.agentProgAt = now
+	if d.agentRoots == nil {
+		d.agentRoots = map[int]agentRoot{}
+	}
+	by := map[string]float64{}
+	seen := map[int]bool{}
+	for _, p := range sysinfo.AgentPrograms(c.Guard.AgentParents) {
+		if governed[p.PID] {
+			continue
+		}
+		r, ok := d.agentRoots[p.Root]
+		if !ok || r.created != p.RootCreated {
+			r = agentRoot{created: p.RootCreated, project: "unmanaged"}
+			if cwd := sysinfo.Cwd(p.Root); cwd != "" {
+				r.project = cleanText(projectOf(cwd), 100)
+			}
+			d.agentRoots[p.Root] = r
+		}
+		seen[p.Root] = true
+		by[r.project] += p.GB
+	}
+	for pid := range d.agentRoots {
+		if !seen[pid] {
+			delete(d.agentRoots, pid)
+		}
+	}
+	d.mu.Lock()
+	d.agentProgs = by
+	d.mu.Unlock()
 }

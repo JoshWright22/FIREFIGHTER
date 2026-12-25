@@ -390,6 +390,9 @@ type Status struct {
 	Forecast  *Forecast               `json:"forecast,omitempty"` // what the human and each command are expected to use
 	Market    map[string]policy.Quote `json:"market"`             // posted prices and odds for a typical 30-minute job
 	Storage   *storage.Report         `json:"storage,omitempty"`  // agents' storage spaces (measured every 2 minutes)
+	// AgentPrograms: RAM agents' own programs (CLIs, MCP servers, browsers, tools) hold outside
+	// every job, by project; it is in use and counted, and not the human's.
+	AgentPrograms map[string]float64 `json:"agent_programs_gb,omitempty"`
 }
 
 func (d *Daemon) status() Status {
@@ -421,6 +424,14 @@ func (d *Daemon) status() Status {
 	sort.Slice(s.Disks, func(a, b int) bool { return s.Disks[a].Path < s.Disks[b].Path })
 	s.Reserve["disk_free_gb"] = d.cfg.Reserve.DiskFreeGB
 	s.Storage = d.storeRep
+	if len(d.agentProgs) > 0 {
+		s.AgentPrograms = map[string]float64{}
+		for p, gb := range d.agentProgs {
+			if gb >= 0.05 {
+				s.AgentPrograms[p] = round1(gb)
+			}
+		}
+	}
 	s.Notes, s.Version = d.notes(now), d.Version
 	s.Limits, s.Idle = d.limits(now), d.utilLines()
 	s.Machine["ram_for_jobs_gb"], s.Machine["ram_reserve_gb"] = round1(math.Max(0, d.ramParts().left())), round1(d.ramFloor())

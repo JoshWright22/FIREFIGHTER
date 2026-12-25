@@ -52,6 +52,9 @@ type Daemon struct {
 	histAcc        histAcc
 	lastWhy        map[string]string
 	histErrAt      time.Time
+	agentProgs     map[string]float64 // RAM agents' own programs hold outside jobs, by project (every 30 s)
+	agentProgAt    time.Time
+	agentRoots     map[int]agentRoot    // read by the loop only
 	outSince       map[string]time.Time // when each busy non-job GPU user was first seen busy
 	lastKill       time.Time            // critical-RAM kills wait for the last one to free its memory
 	ramBase        float64              // the least RAM in use outside jobs lately: the machine never frees it

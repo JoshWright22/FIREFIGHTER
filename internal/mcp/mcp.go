@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/JoshWright22/firefighter/internal/daemon"
 	"github.com/JoshWright22/firefighter/internal/policy"
 	"github.com/JoshWright22/firefighter/internal/storage"
+	"github.com/JoshWright22/firefighter/internal/sysinfo"
 )
 
 type rpc struct {
@@ -135,6 +137,12 @@ func tools() []tool {
 
 // Serve runs the MCP server on stdin/stdout until stdin closes. Calls run concurrently, so a long
 // wait never blocks a ping or another tool call.
+// idleTrim returns an idle server's memory: the Go heap's free pages, then its working set.
+func idleTrim() {
+	debug.FreeOSMemory()
+	sysinfo.TrimSelf()
+}
+
 func Serve(version string) error {
 	in := bufio.NewReader(os.Stdin)
 	var mu sync.Mutex
@@ -145,8 +153,13 @@ func Serve(version string) error {
 		_ = out.Encode(v)
 	}
 	var wg sync.WaitGroup
+	// An agent keeps its MCP server for the whole session, mostly idle (12/25: 28 of them held
+	// 0.4 GB): a minute without requests, it gives its memory back.
+	idle := time.AfterFunc(time.Minute, idleTrim)
+	defer idle.Stop()
 	for {
 		line, err := readLine(in, 8<<20)
+		idle.Reset(time.Minute)
 		if len(strings.TrimSpace(string(line))) > 0 {
 			var req rpc
 			if json.Unmarshal(line, &req) != nil {
