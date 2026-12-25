@@ -401,7 +401,10 @@ func (d *Daemon) ramSettling(now time.Time) Decision {
 		return blocked(blockRAM, "giving the WSL/Docker VM's file cache back to Windows first", false)
 	}
 	for _, j := range d.jobs {
-		if j.State == "running" && j.held == "ram" {
+		// Only for heldRoomFor, like its reserved room: after that, jobs that fit start and it resumes
+		// when its RAM is free (12/25 16:24-16:37: one suspended 4.4 GB job that couldn't fit back
+		// held every start for 13 minutes with 8.0 GB free, the GPU at 0% and 20 jobs waiting).
+		if j.State == "running" && j.held == "ram" && now.Sub(j.heldAt) < heldRoomFor {
 			return blocked(blockRAM, j.Name+" is suspended to free RAM and resumes first", false)
 		}
 	}

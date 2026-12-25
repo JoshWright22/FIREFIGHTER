@@ -160,9 +160,16 @@ func TestSuspendedJobHoldsNoSlotOrRoom(t *testing.T) {
 	if d.reservedRAM(s) < 4 {
 		t.Fatalf("just suspended for RAM: room to take it back soon, got %.1f", d.reservedRAM(s))
 	}
+	if d.ramSettling(now).Kind != blockRAM {
+		t.Fatal("just suspended for RAM: it resumes first, nothing new starts")
+	}
 	s.heldAt = now.Add(-heldRoomFor - time.Second)
 	if d.reservedRAM(s) != 0 {
 		t.Fatalf("suspended for RAM past heldRoomFor: the room goes to jobs that can run, got %.1f", d.reservedRAM(s))
+	}
+	// 12/25 16:24-16:37: suspended 4.4 GB, couldn't fit back, and held every start with 8 GB free.
+	if k := d.ramSettling(now); k.Kind != blockNone {
+		t.Fatalf("suspended for RAM past heldRoomFor: jobs that fit start, got %q", k.Text)
 	}
 }
 
