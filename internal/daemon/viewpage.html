@@ -318,15 +318,15 @@ function drawTimeline(rows, start, end) {
     if (mk.w) j.why = mk.w === "-" ? "" : mk.w;
     const seg = j.segs[j.segs.length - 1];
     const st = mk.s === "starting" ? "running" : mk.s;
-    if (seg && seg.s === st && seg.why === j.why && s.t - seg.b <= 2) seg.b = s.t;
-    else j.segs.push({s: st, a: s.t - 1, b: s.t, why: j.why});
+    if (seg && seg.s === st && s.t - seg.b <= 2) { seg.b = s.t; if (j.why && !seg.whys.includes(j.why)) seg.whys.push(j.why); }
+    else j.segs.push({s: st, a: s.t - 1, b: s.t, whys: j.why ? [j.why] : []});
     j.last = s.t;
   }
   const done = {};
   for (const r of (status.recent || [])) done[r.id] = r;
   let list = [...jobs.values()].sort((a, b) => a.p.localeCompare(b.p) || a.first - b.first);
-  const more = Math.max(0, list.length - 60);
-  if (more) list = list.sort((a, b) => b.last - a.last).slice(0, 60).sort((a, b) => a.p.localeCompare(b.p) || a.first - b.first);
+  const more = Math.max(0, list.length - 30);
+  if (more) list = list.sort((a, b) => b.last - a.last).slice(0, 30).sort((a, b) => a.p.localeCompare(b.p) || a.first - b.first);
   const TW = 1000;
   let h = "";
   for (const j of list) {
@@ -334,9 +334,9 @@ function drawTimeline(rows, start, end) {
     let segs = "";
     for (const sg of j.segs) {
       const x = (TW * (sg.a - start) / (end - start)).toFixed(1), w = Math.max(1.5, TW * (sg.b - sg.a) / (end - start)).toFixed(1);
-      const tip = esc(`${sg.s}${sg.why ? ": " + sg.why : ""} · ${hhmm(sg.a)}–${hhmm(sg.b)}`);
-      if (sg.s === "waiting") segs += `<rect x="${x}" y="6" width="${w}" height="6" rx="2" fill="none" stroke="var(--axis)" data-tip="${tip}"/>`;
-      else segs += `<rect x="${x}" y="3" width="${w}" height="12" rx="3" fill="${c}" opacity="${sg.s === "paused" ? .35 : 1}" data-tip="${tip}"/>`;
+      const tip = esc(`${sg.s} ${hhmm(sg.a)}–${hhmm(sg.b)}`) + sg.whys.slice(-4).map(w => "<br>· " + esc(short(w))).join("");
+      if (sg.s === "waiting") segs += `<rect x="${x}" y="6" width="${w}" height="6" rx="2" fill="none" stroke="var(--axis)" data-tip="${esc(tip)}"/>`;
+      else segs += `<rect x="${x}" y="3" width="${w}" height="12" rx="3" fill="${c}" opacity="${sg.s === "paused" ? .35 : 1}" data-tip="${esc(tip)}"/>`;
     }
     const r = done[j.id];
     const end2 = r ? ` · ${esc(r.outcome || "done")}` : "";
