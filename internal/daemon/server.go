@@ -63,6 +63,7 @@ func (d *Daemon) Serve() error {
 	d.mu.Unlock()
 	go d.Run()
 	go d.autoUpdate()
+	go d.watchOwner(5 * time.Second)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, stopSignals...)
 	go func() {

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JoshWright22/firefighter/internal/sysinfo"
 	"github.com/shirou/gopsutil/v4/mem"
 )
 
@@ -199,7 +200,9 @@ func newEnv(t *testing.T, fake map[string]any) *env {
 		t.Fatal(err)
 	}
 	e.vars = append(os.Environ(), "FIREFIGHTER_HOME="+home, "FIREFIGHTER_FAKE_FILE="+e.fake, "NO_COLOR=1",
-		"FIREFIGHTER_NO_AUTOSTART=1", "FIREFIGHTER_NO_CLI_REGISTER=1")
+		"FIREFIGHTER_NO_AUTOSTART=1", "FIREFIGHTER_NO_CLI_REGISTER=1",
+		// A guard outlives a killed test run otherwise (it rejoins outside the test's Job Object).
+		fmt.Sprintf("FIREFIGHTER_OWNER=%d:%d", os.Getpid(), sysinfo.Created(os.Getpid())))
 	t.Cleanup(e.cleanup)
 	return e
 }
