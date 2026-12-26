@@ -436,7 +436,7 @@ func Contain(pid int) (func(spare func(pid int) bool), error) {
 		return none, err
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	info.BasicLimitInformation.LimitFlags = jobLimits
 	commitLimit(&info)
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
@@ -478,6 +478,14 @@ func Contain(pid int) (func(spare func(pid int) bool), error) {
 	}, nil
 }
 
+// jobLimits: a job's whole tree dies with its client (kill on close), and a process in it that
+// crashes just ends with its exception code: Windows forces SEM_NOGPFAULTERRORBOX on every process
+// in the job, so no "Application Error" box waits for a click. That box kept a crashed job's
+// process, its RAM and its slot alive until someone clicked (12/25 20:31: a headless Godot test,
+// 0xc06d007f, put one on Josh's screen; jobs inherit no-box from firefighter, but a program can
+// reset its own error mode, and this one the job can't).
+const jobLimits = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
+
 // self is this process's own kill-on-close Job Object (a `firefighter run` client), which the job
 // it starts is born into. If the client dies, Windows kills the whole tree. It allows breakaway
 // only while the client starts a guard or a detached runner (AllowBreakaway): Git's sh (MSYS,
@@ -497,7 +505,7 @@ func containSelf() bool {
 	if self.ok {
 		// Each attempt: protected again (an earlier one may have spared its build servers), with
 		// this attempt's commit limit.
-		self.info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		self.info.BasicLimitInformation.LimitFlags |= jobLimits
 		commitLimit(&self.info)
 		_, _ = windows.SetInformationJobObject(self.job, windows.JobObjectExtendedLimitInformation,
 			uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info)))
@@ -510,7 +518,7 @@ func containSelf() bool {
 		return false
 	}
 	self.info = windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	self.info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	self.info.BasicLimitInformation.LimitFlags = jobLimits
 	commitLimit(&self.info)
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info))); err != nil {
