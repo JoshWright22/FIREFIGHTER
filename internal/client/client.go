@@ -93,7 +93,10 @@ func StartDaemonAt(exe string, env ...string) error {
 			cmd.Env = append(os.Environ(), env...)
 		}
 		sysinfo.Detach(cmd, breakaway)
-		if err = cmd.Start(); err == nil {
+		closeDoor := sysinfo.AllowBreakaway()
+		err = cmd.Start()
+		closeDoor()
+		if err == nil {
 			if runtime.GOOS == "windows" && sysinfo.InJob(cmd.Process.Pid) {
 				// It couldn't leave this process's Job Object: it would die (with every runner it
 				// starts) when that job's owner closes it, such as an agent's shell or a finished job.

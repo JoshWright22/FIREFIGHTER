@@ -291,7 +291,7 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Running {
 		// Re-registration after a daemon restart: undo any suspend the old daemon left behind.
-		for p := range sysinfo.Members(t.PID, j.rootCreated, nil) {
+		for p := range sysinfo.Members(t.PID, j.rootCreated, nil, j.ClientPID) {
 			_ = sysinfo.Resume(p)
 		}
 		_ = sysinfo.Background(t.PID)

@@ -90,3 +90,10 @@ func Started(int) {}
 
 // JobCommitGB: the job tree's commit limit (Windows Job Objects only).
 var JobCommitGB float64
+
+// AllowBreakaway: Windows only (Job Objects).
+func AllowBreakaway() func() { return func() {} }
+
+// JobMembers: Windows only (a Job Object lists a job's orphans); elsewhere the tree walk and the
+// members seen before cover them.
+func JobMembers(client, root int) []int { return nil }

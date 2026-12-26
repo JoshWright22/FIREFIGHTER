@@ -53,7 +53,10 @@ func DetachedID(id string, runArgs []string, cwd string) (string, string, error)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = cwd, f, f
 		cmd.Env = append(os.Environ(), "NO_COLOR=1")
 		sysinfo.Detach(cmd, breakaway)
-		if err = cmd.Start(); err == nil {
+		closeDoor := sysinfo.AllowBreakaway()
+		err = cmd.Start()
+		closeDoor()
+		if err == nil {
 			_ = cmd.Process.Release()
 			return id, log, nil
 		}

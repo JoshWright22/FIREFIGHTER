@@ -479,8 +479,11 @@ func Contain(pid int) (func(spare func(pid int) bool), error) {
 }
 
 // self is this process's own kill-on-close Job Object (a `firefighter run` client), which the job
-// it starts is born into. If the client dies, Windows kills the whole tree; it allows breakaway so
-// a guard the client starts (Detach) still leaves it.
+// it starts is born into. If the client dies, Windows kills the whole tree. It allows breakaway
+// only while the client starts a guard or a detached runner (AllowBreakaway): Git's sh (MSYS,
+// Cygwin) asks for breakaway on every process it starts, so with it allowed, a job's shell work
+// left the job (12/25: no RAM or CPU measured for 18% of job run time, nothing killed with it,
+// no commit cap on it).
 var self struct {
 	sync.Mutex
 	job  windows.Handle
@@ -500,12 +503,14 @@ func containSelf() bool {
 			uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info)))
 		return true
 	}
-	job, err := windows.CreateJobObject(nil, nil)
+	// Named for this client, so the guard can list what runs in it (JobMembers).
+	name, _ := windows.UTF16PtrFromString(jobName(os.Getpid()))
+	job, err := windows.CreateJobObject(nil, name)
 	if err != nil {
 		return false
 	}
 	self.info = windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	self.info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+	self.info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	commitLimit(&self.info)
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info))); err != nil {
@@ -518,6 +523,79 @@ func containSelf() bool {
 	}
 	self.job, self.ok = job, true
 	return true
+}
+
+// AllowBreakaway lets a process started now leave this client's own Job Object (Detach with
+// breakaway); the returned func closes that door again. A no-op outside one.
+func AllowBreakaway() func() {
+	self.Lock()
+	defer self.Unlock()
+	if !self.ok {
+		return func() {}
+	}
+	set := func(on bool) {
+		if on {
+			self.info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+		} else {
+			self.info.BasicLimitInformation.LimitFlags &^= windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+		}
+		_, _ = windows.SetInformationJobObject(self.job, windows.JobObjectExtendedLimitInformation,
+			uintptr(unsafe.Pointer(&self.info)), uint32(unsafe.Sizeof(self.info)))
+	}
+	set(true)
+	return func() {
+		self.Lock()
+		defer self.Unlock()
+		set(false)
+	}
+}
+
+func jobName(client int) string { return fmt.Sprintf(`Local\firefighter-run-%d`, client) }
+
+var openJobObject = kernel32.NewProc("OpenJobObjectW")
+
+// JobMembers lists the processes in a `firefighter run` client's own Job Object (containSelf),
+// orphans included: Windows keeps every process its members start in the job whatever happens to
+// their parents. Nothing when the client has no such job or root isn't in it (a pid reused by
+// another program, a job someone else named), so only the job's own processes come back.
+func JobMembers(client, root int) []int {
+	if client <= 1 || root <= 1 {
+		return nil
+	}
+	name, err := windows.UTF16PtrFromString(jobName(client))
+	if err != nil {
+		return nil
+	}
+	const jobObjectQuery = 0x0004
+	r, _, _ := openJobObject.Call(jobObjectQuery, 0, uintptr(unsafe.Pointer(name)))
+	if r == 0 {
+		return nil
+	}
+	job := windows.Handle(r)
+	defer windows.CloseHandle(job)
+	h, err := open(root, windows.PROCESS_QUERY_LIMITED_INFORMATION)
+	if err != nil {
+		return nil
+	}
+	var in int32
+	ok, _, _ := isProcessInJob.Call(uintptr(h), uintptr(job), uintptr(unsafe.Pointer(&in)))
+	windows.CloseHandle(h)
+	if ok == 0 || in == 0 {
+		return nil
+	}
+	var list struct {
+		Assigned, InList uint32
+		IDs              [1024]uintptr
+	}
+	if windows.QueryInformationJobObject(job, windows.JobObjectBasicProcessIdList,
+		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil) != nil {
+		return nil
+	}
+	out := make([]int, 0, list.InList)
+	for _, p := range list.IDs[:min(int(list.InList), len(list.IDs))] {
+		out = append(out, int(p))
+	}
+	return out
 }
 
 // releaseSelf ends one attempt in this process's own job: every other member is killed, unless

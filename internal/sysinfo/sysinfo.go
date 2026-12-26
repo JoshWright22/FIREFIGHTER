@@ -479,8 +479,13 @@ func Same(pid int, created int64) bool {
 // Members walks a job's process tree from its root and returns pid -> start time for every live
 // member. A child counts only if it started after its parent (a reused stale parent pid can't
 // pull in unrelated programs), and members seen before stay while they live, even after their
-// parent exits (orphaned workers still belong to the job).
-func Members(root int, rootCreated int64, known map[int]int64) map[int]int64 {
+// parent exits (orphaned workers still belong to the job). On Windows, the processes in the
+// client's own Job Object count too (JobMembers): a parent that exits before it was ever seen
+// leaves its children unreachable by parent (12/25: Git's sh runs `sh inner.sh` through a fork
+// that exits once the inner sh starts; with containSelf's job no longer allowing breakaway, the
+// inner sh stays in the job. 74 of 403 jobs, 18% of their run time, had shown 0 RAM and CPU, their
+// use counted as the human's).
+func Members(root int, rootCreated int64, known map[int]int64, client int) map[int]int64 {
 	out := map[int]int64{}
 	for pid, c := range known {
 		if Same(pid, c) {
@@ -508,6 +513,16 @@ func Members(root int, rootCreated int64, known map[int]int64) map[int]int64 {
 	}
 	if p, err := process.NewProcess(int32(root)); err == nil {
 		walk(p, rootCreated, 0)
+	}
+	for _, pid := range JobMembers(client, root) {
+		// Only what started with or after the root: the client itself (and anything it started
+		// before the job) is in its job too.
+		if _, ok := out[pid]; ok || pid == client || pid == os.Getpid() {
+			continue
+		}
+		if c := Created(pid); c != 0 && c >= rootCreated {
+			out[pid] = c
+		}
 	}
 	return out
 }

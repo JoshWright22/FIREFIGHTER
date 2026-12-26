@@ -56,6 +56,7 @@ type root struct {
 	created   int64
 	known     map[int]int64
 	container string
+	client    int // the job's `firefighter run` client: its Job Object holds the job's processes
 }
 
 // Run is the control loop. It never returns.
@@ -80,7 +81,7 @@ func (d *Daemon) Run() {
 				for p, c := range j.pids {
 					known[p] = c
 				}
-				roots = append(roots, root{j.ID, j.PID, j.rootCreated, known, j.container})
+				roots = append(roots, root{j.ID, j.PID, j.rootCreated, known, j.container, j.ClientPID})
 			}
 		}
 		cfg := d.cfg
@@ -100,7 +101,7 @@ func (d *Daemon) Run() {
 		meas := map[string]measured{}
 		governed := map[int]bool{os.Getpid(): true}
 		for _, r := range roots {
-			m := sysinfo.Members(r.pid, r.created, r.known)
+			m := sysinfo.Members(r.pid, r.created, r.known, r.client)
 			pids := make([]int, 0, len(m))
 			for p := range m {
 				pids = append(pids, p)
