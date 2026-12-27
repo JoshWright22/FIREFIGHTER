@@ -44,6 +44,7 @@ func (d *Daemon) finish(id string, exit int, outcome, log string) {
 		h.PeakRAM = math.Max(h.PeakRAM*0.9, j.peakRAM)
 		h.Runs++
 		h.Last = now
+		h.Finished = h.Finished || j.endedOK
 		d.learnRun(h, j, now)
 	}
 	if !j.suspended.IsZero() {
@@ -132,6 +133,12 @@ func (d *Daemon) finish(id string, exit int, outcome, log string) {
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
+// finished: some run of the command ended well (its ratios show it for histories from before the
+// field was kept). Until then a larger declaration is believed: 12/27 a UNOMi run that crashed
+// before its GPU step (1.6 GB RAM, 0.2 GB VRAM) had the next one, declaring 6.5 and 5.5, admitted
+// at 1.9 and 0.2 with other jobs let in on top.
+func (h *History) finished() bool { return h.Finished || len(h.Ratios) > 0 }
+
 // learnRun adds one finished run to its command's usage histograms: the peaks of what it must not
 // run out of (RAM, VRAM, disk written) and the means of what it can be throttled on (CPUs, GPU
 // load, network). A run stopped for lack of RAM records more than it reached (usage.OOMBump): its
@@ -151,7 +158,12 @@ func (d *Daemon) learnRun(h *History, j *job, now time.Time) {
 	if h.RAMMeasure < ramMeasureShared && h.RAM != nil {
 		h.RAM = nil // peaks measured the old way (shared memory once per process) aren't kept
 	}
-	add(&h.RAM, 0.05, ram, usage.RunHalfLifePeak)
+	// A run cut short (a crash, a cancel, an eviction) says its need is at least what it reached,
+	// never that it is less than runs before it reached.
+	cut := func(hp *usage.Hist, v float64) bool { return !j.endedOK && hp != nil && hp.N > 0 && v < hp.Max() }
+	if !cut(h.RAM, ram) {
+		add(&h.RAM, 0.05, ram, usage.RunHalfLifePeak)
+	}
 	h.RAMMeasure = ramMeasureShared
 	if j.GPU {
 		vram := j.peakVRAM
@@ -171,7 +183,9 @@ func (d *Daemon) learnRun(h *History, j *job, now time.Time) {
 				vram = math.Min(vram, t)
 			}
 		}
-		add(&h.VRAM, 0.05, vram, usage.RunHalfLifePeak)
+		if !cut(h.VRAM, vram) {
+			add(&h.VRAM, 0.05, vram, usage.RunHalfLifePeak)
+		}
 	}
 	if j.workSec < 10 {
 		return

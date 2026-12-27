@@ -16,7 +16,10 @@ import (
 // what agents declare, and its peak VRAM and RAM. Admission and ordering use it instead of trusting
 // declarations.
 type History struct {
-	Ratios   []float64 `json:"ratios"` // last 5 actual/declared runtimes
+	Ratios []float64 `json:"ratios"` // last 5 actual/declared runtimes
+	// Finished: some run of it ended well, so its peaks are the command's and not just how far a
+	// crash or a cancel let it get (finished()).
+	Finished bool      `json:"finished,omitempty"`
 	PeakVRAM float64   `json:"peak_vram_gb"`
 	PeakRAM  float64   `json:"peak_ram_gb"`
 	Runs     int       `json:"runs"`

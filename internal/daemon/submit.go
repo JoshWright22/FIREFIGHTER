@@ -345,6 +345,9 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 			// gpu" without input from him or agents; agent-loop-lab's jobs waited behind declared
 			// sizes their history said they never reach). The RAM ladder is the safety net.
 			t.NeedRAM = math.Max(0.1, learned)
+			if !h.finished() {
+				t.NeedRAM = math.Max(t.NeedRAM, t.RAMGB) // only cut-short runs: they show a floor
+			}
 		}
 		t.LearnedRAM = round1(learned)
 	}
@@ -403,6 +406,9 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 			t.NeedVRAM = usage.PeakNeed(h.VRAM, t.VRAMGB, 0)
 			if h.VRAM.Max() > 0 && !h.VRAMOOM {
 				t.NeedVRAM = usage.PeakNeed(h.VRAM, 0, 0) // measured: a larger declaration is a hint (see RAM)
+				if !h.finished() {
+					t.NeedVRAM = math.Max(t.NeedVRAM, t.VRAMGB)
+				}
 			}
 		}
 		t.LearnedVRAM = 0
