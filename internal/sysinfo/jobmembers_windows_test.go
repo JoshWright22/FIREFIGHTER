@@ -35,16 +35,16 @@ func TestMembersFindOrphansInTheClientsJob(t *testing.T) {
 		return n
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for pings(Members(rootPID, created, nil, os.Getpid())) < 2 {
+	for pings(Members(rootPID, created, nil, os.Getpid(), Children())) < 2 {
 		if time.Now().After(deadline) {
-			t.Fatalf("the orphaned ping never showed up in the job: %v", Members(rootPID, created, nil, os.Getpid()))
+			t.Fatalf("the orphaned ping never showed up in the job: %v", Members(rootPID, created, nil, os.Getpid(), Children()))
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if got := pings(Members(rootPID, created, nil, 0)); got != 1 {
+	if got := pings(Members(rootPID, created, nil, 0, Children())); got != 1 {
 		t.Fatalf("by parent alone: %d pings, want 1 (the orphan is out of reach)", got)
 	}
-	m := Members(rootPID, created, nil, os.Getpid())
+	m := Members(rootPID, created, nil, os.Getpid(), Children())
 	if _, self := m[os.Getpid()]; self {
 		t.Fatal("the client itself counted as the job's")
 	}
@@ -81,7 +81,7 @@ func TestGitShWorkStaysInTheClientsJob(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		found := false
-		for p := range Members(root.Process.Pid, created, nil, os.Getpid()) {
+		for p := range Members(root.Process.Pid, created, nil, os.Getpid(), Children()) {
 			found = found || strings.EqualFold(Name(p), "ping.exe")
 		}
 		if found {

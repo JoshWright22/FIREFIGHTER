@@ -97,3 +97,6 @@ func AllowBreakaway() func() { return func() {} }
 // JobMembers: Windows only (a Job Object lists a job's orphans); elsewhere the tree walk and the
 // members seen before cover them.
 func JobMembers(client, root int) []int { return nil }
+
+// Children: the process list is asked per process (Linux keeps each one's children).
+func Children() Kids { return Kids{of: childrenNow} }

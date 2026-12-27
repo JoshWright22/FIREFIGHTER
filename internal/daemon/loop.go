@@ -100,8 +100,12 @@ func (d *Daemon) Run() {
 
 		meas := map[string]measured{}
 		governed := map[int]bool{os.Getpid(): true}
+		var kids sysinfo.Kids
+		if len(roots) > 0 {
+			kids = sysinfo.Children() // once a pass, for every job
+		}
 		for _, r := range roots {
-			m := sysinfo.Members(r.pid, r.created, r.known, r.client)
+			m := sysinfo.Members(r.pid, r.created, r.known, r.client, kids)
 			pids := make([]int, 0, len(m))
 			for p := range m {
 				pids = append(pids, p)

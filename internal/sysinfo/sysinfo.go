@@ -484,8 +484,9 @@ func Same(pid int, created int64) bool {
 // leaves its children unreachable by parent (12/25: Git's sh runs `sh inner.sh` through a fork
 // that exits once the inner sh starts; with containSelf's job no longer allowing breakaway, the
 // inner sh stays in the job. 74 of 403 jobs, 18% of their run time, had shown 0 RAM and CPU, their
-// use counted as the human's).
-func Members(root int, rootCreated int64, known map[int]int64, client int) map[int]int64 {
+// use counted as the human's). kids is the process list to walk (Children): one serves every job
+// of a pass.
+func Members(root int, rootCreated int64, known map[int]int64, client int, kids Kids) map[int]int64 {
 	out := map[int]int64{}
 	for pid, c := range known {
 		if Same(pid, c) {
@@ -496,24 +497,21 @@ func Members(root int, rootCreated int64, known map[int]int64, client int) map[i
 		return out
 	}
 	out[root] = rootCreated
-	var walk func(p *process.Process, created int64, depth int)
-	walk = func(p *process.Process, created int64, depth int) {
+	var walk func(p int, created int64, depth int)
+	walk = func(p int, created int64, depth int) {
 		if depth > 12 {
 			return
 		}
-		kids, _ := p.Children()
-		for _, k := range kids {
-			kc := Created(int(k.Pid)) // the same clock as every other identity (start ticks on Linux)
-			if kc == 0 || kc < created {
-				continue
+		for _, k := range kids.of(p) {
+			kc := Created(k) // the same clock as every other identity (start ticks on Linux)
+			if kc == 0 || kc < created || (kids.takenMS > 0 && kc > kids.takenMS) {
+				continue // gone, a stale parent pid, or a pid reused since the list was taken
 			}
-			out[int(k.Pid)] = kc
+			out[k] = kc
 			walk(k, kc, depth+1)
 		}
 	}
-	if p, err := process.NewProcess(int32(root)); err == nil {
-		walk(p, rootCreated, 0)
-	}
+	walk(root, rootCreated, 0)
 	for _, pid := range JobMembers(client, root) {
 		// Only what started with or after the root: the client itself (and anything it started
 		// before the job) is in its job too.
@@ -523,6 +521,26 @@ func Members(root int, rootCreated int64, known map[int]int64, client int) map[i
 		if c := Created(pid); c != 0 && c >= rootCreated {
 			out[pid] = c
 		}
+	}
+	return out
+}
+
+// Kids answers which processes a process started.
+type Kids struct {
+	of      func(pid int) []int
+	takenMS int64 // when the list was taken (ms since the epoch), 0: read at each question
+}
+
+// childrenNow asks the OS at each question.
+func childrenNow(pid int) []int {
+	p, err := process.NewProcess(int32(pid))
+	if err != nil {
+		return nil
+	}
+	ps, _ := p.Children()
+	out := make([]int, 0, len(ps))
+	for _, k := range ps {
+		out = append(out, int(k.Pid))
 	}
 	return out
 }
