@@ -13,6 +13,7 @@ func TestASettledJobsReservationFallsBackToWhatItHolds(t *testing.T) {
 	d := testDaemon(t)
 	j := d.addRunning("comfyui", 0, time.Now().Add(-time.Hour))
 	j.NeedRAM, j.workSec = 2, 3600
+	j.Minutes = 120 // an hour in, well within its lease: past it nothing is reserved
 	j.ramGB = 1.0
 	j.trackHold(2)
 	j.ramGB = 0.1

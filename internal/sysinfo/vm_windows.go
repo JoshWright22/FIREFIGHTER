@@ -209,6 +209,9 @@ func WSLJob(id string, action WSLAction, cpus int) error {
 // PageReads is the pages Windows has read from disk to resolve hard faults since boot
 // (SYSTEM_PERFORMANCE_INFORMATION.PageReadCount, "Memory\\Pages Input/sec" as a counter).
 func PageReads() (uint64, bool) {
+	if faked() {
+		return 0, false // a scripted machine: a busy test runner's own paging isn't part of the script
+	}
 	buf := make([]byte, 1024)
 	var need uint32
 	if err := windows.NtQuerySystemInformation(2, unsafe.Pointer(&buf[0]), uint32(len(buf)), &need); err != nil { // SystemPerformanceInformation
