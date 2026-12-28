@@ -103,6 +103,7 @@ func TestAdmissionGateAgreesWithBlockerAndETA(t *testing.T) {
 			d.snap.GPUs[0].UsedGB = 10
 			owner := d.addRunning("holds VRAM", 1, now.Add(-time.Minute))
 			owner.vramGB, owner.NeedVRAM = 8, 8
+			owner.Project = "other"                                     // nothing of the candidate's on stage: the late rule (priority.go) leaves it to this one
 			d.addWaiting("VRAM head", 1, 30, 2*time.Hour).NeedVRAM = 10 // waited past 2 x max_wait: holds the card even with its start unknown
 		}},
 		{"storage claim", blockStorage, "space holds 12.0 GB, over its 10.0 GB claim", -1, func(d *Daemon, j *job, _ time.Time) {

@@ -128,6 +128,9 @@ and `firefighter config set` run from an agent's session follows the same rule.
   nothing on stage" (10 minutes in line), a job from a scratch folder (outside any repo, or in the
   temp folder) counts as the repo its agent works in, unless `--project` names one. Budgets and
   learned history stay per project.
+- **A big job isn't passed for ever.** After 20 minutes in line, a job goes before jobs of the same
+  bid submitted after it by projects that have one on stage, even while its own project runs smaller
+  ones. A job that ends within half its expected wait still passes.
 - **A job that comes back keeps its wait.** When a waiting job's client stops (an agent's shell hit
   its time limit), the job leaves the line. Submitted again by an agent within 30 minutes (same
   project, name and command), it counts the minutes it had already waited, once; the time away isn't

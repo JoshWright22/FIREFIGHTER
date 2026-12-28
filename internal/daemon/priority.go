@@ -29,7 +29,9 @@ type prioHold struct {
 	gpu     bool    // a GPU job: lower-bid GPU jobs may not take a slot
 	ramGB   float64 // its RAM need, kept out of what lower-bid jobs may take
 	startIn float64 // minutes until it is expected to start (what passing it must fit in)
-	turn    bool    // its project has nothing on stage and it has waited fairTurnAfter: see passes
+	turn    bool    // its project has nothing on stage and it has waited fairTurnAfter
+	late    bool    // it has waited lateAfter, whatever its project runs
+	created time.Time
 }
 
 // fairTurnAfter: once a job has waited this long and its project has nothing on stage, a project
@@ -44,14 +46,28 @@ func (d *Daemon) fairTurn(j *job, now time.Time) bool {
 	return !j.Background && now.Sub(j.Created) >= fairTurnAfter && !d.onStage(j.party())
 }
 
-// order is the line: policy.Order, with the jobs whose turn has come first among those of the same
+// lateAfter: a job that has waited this long goes before jobs submitted after it, from projects that
+// have one on stage, even while its own project runs others (12/27 18:50-19:02: UNOMi's 7.2 GB job
+// lost its turn each time one of UNOMi's own one-minute jobs ran, and a 20-minute AtOMoC job
+// submitted after it took the RAM).
+const lateAfter = 2 * fairTurnAfter
+
+func late(j *job, now time.Time) bool { return !j.Background && now.Sub(j.Created) >= lateAfter }
+
+// order is the line: policy.Order, with the jobs whose turn has come, then the late ones, first among those of the same
 // band and bid.
 func (d *Daemon) order(waiting []*policy.Ticket, now time.Time, rng *rand.Rand) []*policy.Ticket {
 	out := policy.Order(d.cfg, waiting, d.st.Accounts, d.capacity(), now, rng)
-	turn := make(map[string]bool, len(out))
+	rank := make(map[string]int, len(out)) // 0: its turn has come; 1: late; 2: neither
 	for _, t := range out {
 		if j := d.jobs[t.ID]; j != nil {
-			turn[t.ID] = d.fairTurn(j, now)
+			switch {
+			case d.fairTurn(j, now):
+			case late(j, now):
+				rank[t.ID] = 1
+			default:
+				rank[t.ID] = 2
+			}
 		}
 	}
 	for from := 0; from < len(out); {
@@ -61,7 +77,7 @@ func (d *Daemon) order(waiting []*policy.Ticket, now time.Time, rng *rand.Rand) 
 			to++
 		}
 		peers := out[from:to]
-		sort.SliceStable(peers, func(a, b int) bool { return turn[peers[a].ID] && !turn[peers[b].ID] })
+		sort.SliceStable(peers, func(a, b int) bool { return rank[peers[a].ID] < rank[peers[b].ID] })
 		from = to
 	}
 	return out
@@ -95,7 +111,10 @@ func (d *Daemon) priorityHold(j *job, ctx *admitCtx) Decision {
 	var by *prioHold
 	for i := range ctx.holds {
 		h := &ctx.holds[i]
-		if h.prio < prio || (h.prio == prio && !(h.turn && d.onStage(j.party()))) {
+		if h.prio < prio {
+			continue
+		}
+		if h.prio == prio && !((h.turn || h.late && j.Created.After(h.created)) && d.onStage(j.party())) {
 			continue
 		}
 		reserved += h.ramGB
@@ -127,8 +146,12 @@ func (d *Daemon) priorityHold(j *job, ctx *admitCtx) Decision {
 		what = "GPU slot"
 	}
 	if turn {
-		return blocked(blockPriority, fmt.Sprintf("%s has waited %.0f min or more with nothing of its project running and starts first for this %s; %s already has a job on stage, and this one passes only if it ends within ~%.0f min, half the wait expected (it declares %.0f)",
-			by.name, fairTurnAfter.Minutes(), what, j.party(), startIn, j.Minutes), true)
+		waited := fmt.Sprintf("%.0f min or more with nothing of its project running", fairTurnAfter.Minutes())
+		if !by.turn {
+			waited = fmt.Sprintf("%.0f min or more, since before this job was submitted,", lateAfter.Minutes())
+		}
+		return blocked(blockPriority, fmt.Sprintf("%s has waited %s and starts first for this %s; %s already has a job on stage, and this one passes only if it ends within ~%.0f min, half the wait expected (it declares %.0f)",
+			by.name, waited, what, j.party(), startIn, j.Minutes), true)
 	}
 	hold := blocked(blockPriority, fmt.Sprintf("a bid-%d job (%s) waits for this %s and starts first; this bid-%d job passes it only if it ends before then (it declares %.0f min; that one should start in ~%.0f min)",
 		by.prio, by.name, what, prio, j.Minutes, startIn), true)
@@ -147,7 +170,7 @@ func (d *Daemon) notePriorityHold(j *job, ctx *admitCtx, dec Decision) {
 		return
 	}
 	ctx.holds = append(ctx.holds, prioHold{name: j.Name, prio: policy.Priority(j.Ticket), gpu: j.GPU, ramGB: j.NeedRAM, startIn: startIn,
-		turn: d.fairTurn(j, ctx.now)})
+		turn: d.fairTurn(j, ctx.now), late: late(j, ctx.now), created: j.Created})
 }
 
 // expectedStart is when j should be able to start, in minutes, from the running jobs' predicted
