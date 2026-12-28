@@ -244,6 +244,7 @@ func daemonCmd(args []string) error {
 	debug.SetGCPercent(50)
 	d := daemon.New(version)
 	d.Exe = exe
+	time.AfterFunc(sysinfo.IdleAfter, sysinfo.GiveBack) // reading the saved state takes several times what it leaves
 	err = d.Serve()
 	unlock()
 	if err == nil && d.Restarting() {

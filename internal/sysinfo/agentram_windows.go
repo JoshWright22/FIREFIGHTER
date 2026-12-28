@@ -4,7 +4,6 @@ package sysinfo
 
 import (
 	"strings"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -29,29 +28,13 @@ func AgentPrograms(names []string) []AgentProg {
 		gb      float64
 	}
 	tab := map[int]entry{}
-	size := uint32(1 << 20)
-	for try := 0; try < 4; try++ {
-		buf := make([]byte, size)
-		var need uint32
-		if err := windows.NtQuerySystemInformation(windows.SystemProcessInformation, unsafe.Pointer(&buf[0]), size, &need); err != nil {
-			if need <= size {
-				return nil
-			}
-			size = need + 1<<16
-			continue
+	if !processTable(func(p *windows.SYSTEM_PROCESS_INFORMATION) {
+		if pid := int(p.UniqueProcessID); pid > 4 {
+			tab[pid] = entry{int(p.InheritedFromUniqueProcessID), p.CreateTime,
+				strings.TrimSuffix(strings.ToLower(p.ImageName.String()), ".exe"), gb(uint64(max(0, p.WorkingSetPrivateSize)))}
 		}
-		for off := uint32(0); int(off)+int(unsafe.Sizeof(windows.SYSTEM_PROCESS_INFORMATION{})) <= len(buf); {
-			p := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
-			if pid := int(p.UniqueProcessID); pid > 4 {
-				tab[pid] = entry{int(p.InheritedFromUniqueProcessID), p.CreateTime,
-					strings.TrimSuffix(strings.ToLower(p.ImageName.String()), ".exe"), gb(uint64(max(0, p.WorkingSetPrivateSize)))}
-			}
-			if p.NextEntryOffset == 0 {
-				break
-			}
-			off += p.NextEntryOffset
-		}
-		break
+	}) {
+		return nil
 	}
 	isAgent := func(n string) bool {
 		for _, a := range names {

@@ -6,7 +6,6 @@ package usage
 
 import (
 	"math"
-	"sort"
 	"time"
 )
 
@@ -16,18 +15,18 @@ import (
 // counts with weight 2^(-t/halfLife) (Autopilot Eq. 1). Decay is applied by scaling every bucket
 // (Age for time, Scale for "per run"), so old behaviour fades instead of being cut off.
 type Hist struct {
-	First   float64         `json:"first"`             // upper edge of bucket 0: the smallest value told apart
-	Buckets map[int]float64 `json:"buckets,omitempty"` // bucket -> decayed weight
-	Weight  float64         `json:"weight"`            // sum of the bucket weights
-	N       float64         `json:"n"`                 // samples ever added (not decayed): how much history there is
-	At      time.Time       `json:"at,omitempty"`      // when it was last aged
-	Since   time.Time       `json:"since,omitempty"`   // first sample
+	First   float64   `json:"first"`             // upper edge of bucket 0: the smallest value told apart
+	Buckets Buckets   `json:"buckets,omitempty"` // bucket -> decayed weight
+	Weight  float64   `json:"weight"`            // sum of the bucket weights
+	N       float64   `json:"n"`                 // samples ever added (not decayed): how much history there is
+	At      time.Time `json:"at,omitempty"`      // when it was last aged
+	Since   time.Time `json:"since,omitempty"`   // first sample
 }
 
 const growth = 1.05
 
 // NewHist makes a histogram whose first bucket ends at first (values below it are "about zero").
-func NewHist(first float64) *Hist { return &Hist{First: first, Buckets: map[int]float64{}} }
+func NewHist(first float64) *Hist { return &Hist{First: first} }
 
 func (h *Hist) bucket(v float64) int {
 	if v <= h.First {
@@ -42,16 +41,13 @@ func (h *Hist) edge(k int) float64 { return h.First * math.Pow(growth, float64(k
 
 // Add records a sample with a weight.
 func (h *Hist) Add(v, weight float64, now time.Time) {
-	if h.Buckets == nil {
-		h.Buckets = map[int]float64{}
-	}
 	if math.IsNaN(v) || math.IsInf(v, 0) || weight <= 0 {
 		return
 	}
 	if h.Since.IsZero() {
 		h.Since, h.At = now, now
 	}
-	h.Buckets[h.bucket(math.Max(0, v))] += weight
+	h.Buckets.add(h.bucket(math.Max(0, v)), weight)
 	h.Weight += weight
 	h.N++
 }
@@ -62,14 +58,15 @@ func (h *Hist) Scale(f float64) {
 		return
 	}
 	h.Weight = 0
-	for k, w := range h.Buckets {
-		if w *= f; w < 1e-6 {
-			delete(h.Buckets, k)
+	kept := h.Buckets[:0]
+	for _, b := range h.Buckets {
+		if b.W *= f; b.W < 1e-6 {
 			continue
 		}
-		h.Buckets[k] = w
-		h.Weight += w
+		kept = append(kept, b)
+		h.Weight += b.W
 	}
+	h.Buckets = kept
 }
 
 // Age decays the histogram for the time passed since it was last aged (Autopilot Eq. 1:
@@ -82,15 +79,6 @@ func (h *Hist) Age(now time.Time, halfLife time.Duration) {
 		h.Scale(math.Pow(2, -float64(dt)/float64(halfLife)))
 		h.At = now
 	}
-}
-
-func (h *Hist) keys() []int {
-	ks := make([]int, 0, len(h.Buckets))
-	for k := range h.Buckets {
-		ks = append(ks, k)
-	}
-	sort.Ints(ks)
-	return ks
 }
 
 // Percentile is the value at or under which share p (0-1) of the decayed samples fall.
@@ -106,18 +94,17 @@ func (h *Hist) percentile(p float64, byLoad bool) float64 {
 	if h == nil || h.Weight <= 0 {
 		return 0
 	}
-	ks := h.keys()
 	total := 0.0
-	for _, k := range ks {
-		w := h.Buckets[k]
+	for _, b := range h.Buckets {
+		k, w := b.K, b.W
 		if byLoad {
 			w *= h.edge(k)
 		}
 		total += w
 	}
 	acc, want := 0.0, p*total
-	for _, k := range ks {
-		w := h.Buckets[k]
+	for _, b := range h.Buckets {
+		k, w := b.K, b.W
 		if byLoad {
 			w *= h.edge(k)
 		}
@@ -128,7 +115,7 @@ func (h *Hist) percentile(p float64, byLoad bool) float64 {
 			return h.edge(k)
 		}
 	}
-	return h.edge(ks[len(ks)-1])
+	return h.edge(h.Buckets[len(h.Buckets)-1].K)
 }
 
 // Max is the highest value still remembered (Autopilot's S_max: the highest non-empty bucket).
@@ -136,8 +123,7 @@ func (h *Hist) Max() float64 {
 	if h == nil || len(h.Buckets) == 0 {
 		return 0
 	}
-	ks := h.keys()
-	if k := ks[len(ks)-1]; k > 0 {
+	if k := h.Buckets[len(h.Buckets)-1].K; k > 0 {
 		return h.edge(k)
 	}
 	return 0
@@ -148,7 +134,7 @@ func (h *Hist) Min() float64 {
 	if h == nil || len(h.Buckets) == 0 {
 		return 0
 	}
-	if k := h.keys()[0]; k > 0 {
+	if k := h.Buckets[0].K; k > 0 {
 		return h.edge(k - 1)
 	}
 	return 0
@@ -160,9 +146,9 @@ func (h *Hist) Mean() float64 {
 		return 0
 	}
 	sum := 0.0
-	for k, w := range h.Buckets {
-		if k > 0 {
-			sum += w * h.edge(k)
+	for _, b := range h.Buckets {
+		if b.K > 0 {
+			sum += b.W * h.edge(b.K)
 		}
 	}
 	return sum / h.Weight

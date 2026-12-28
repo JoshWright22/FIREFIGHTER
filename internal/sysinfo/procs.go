@@ -51,7 +51,7 @@ func (s *Scanner) Scan(minCPU, minRAM float64) []Proc {
 			ram = gb(m.RSS)
 		}
 		if cpu >= minCPU || ram >= minRAM {
-			n, _ := p.Name()
+			n, _ := nameOf(p)
 			n = printable(n)
 			out = append(out, Proc{PID: int(p.Pid), Name: strings.ToLower(n), CPU: cpu, RAMGB: ram})
 		}
@@ -77,7 +77,7 @@ func NameIs(n, a string) bool {
 func AgentAncestorPID(pid int, names []string) int {
 	p, err := process.NewProcess(int32(pid))
 	for depth := 0; err == nil && p != nil && depth < 30; depth++ {
-		n, _ := p.Name()
+		n, _ := nameOf(p)
 		n = strings.TrimSuffix(strings.ToLower(n), ".exe")
 		for _, a := range names {
 			if NameIs(n, a) {
@@ -107,7 +107,7 @@ func HumanSession(pid int, humans, agents, agentHosts []string) bool {
 	}
 	p, err := process.NewProcess(int32(pid))
 	for depth := 0; err == nil && p != nil && depth < 40; depth++ {
-		n, _ := p.Name()
+		n, _ := nameOf(p)
 		n = strings.TrimSuffix(strings.ToLower(n), ".exe")
 		if match(n, agents) || match(n, agentHosts) { // the caller itself too (node calling directly)
 			return false
@@ -134,20 +134,20 @@ func systemExe(p *process.Process) bool {
 		// Linux hides /proc/<pid>/exe of privileged processes. Only a real sshd or login session
 		// is trusted that way: the process and its root parent both carry those names (an agent
 		// can rename its own process, never a root one).
-		n, _ := p.Name()
+		n, _ := nameOf(p)
 		parent, perr := p.Parent()
 		if perr != nil || parent == nil || parent.Pid <= 1 || !loginName(n) {
 			return false
 		}
-		pn, _ := parent.Name()
+		pn, _ := nameOf(parent)
 		uids, uerr := parent.Uids()
 		return uerr == nil && len(uids) > 0 && uids[0] == 0 && loginName(pn)
 	}
-	if n, _ := p.Name(); loginName(n) && !rootLogin(p) {
+	if n, _ := nameOf(p); loginName(n) && !rootLogin(p) {
 		return false // an sshd or login anyone can start: only the system's (root's) counts
 	}
 	e := strings.ToLower(filepath.ToSlash(exe))
-	if n, _ := p.Name(); !sameProgram(n, e) {
+	if n, _ := nameOf(p); !sameProgram(n, e) {
 		return false // launched through a symlink, or renamed (prctl): the name isn't the program's
 	}
 	trusted := false
@@ -177,7 +177,7 @@ func rootLogin(p *process.Process) bool {
 	if err != nil || parent == nil || parent.Pid <= 1 {
 		return false
 	}
-	pn, _ := parent.Name()
+	pn, _ := nameOf(parent)
 	uids, err := parent.Uids()
 	return err == nil && len(uids) > 0 && uids[0] == 0 && loginName(pn)
 }
@@ -205,7 +205,7 @@ func agentAbove(p *process.Process, agents, agentHosts []string, match func(stri
 		if err != nil || parent == nil || parent.Pid <= 1 || youngerThan(parent, child) {
 			return false
 		}
-		n, _ := parent.Name()
+		n, _ := nameOf(parent)
 		n = strings.TrimSuffix(strings.ToLower(n), ".exe")
 		if match(n, agents) || match(n, agentHosts) {
 			return true
@@ -223,7 +223,7 @@ func AgentAncestor(pid int, names []string) string {
 		if err != nil || p == nil || p.Pid <= 0 || youngerThan(p, child) {
 			return "" // a "parent" started after its child is a reused pid, not the real parent
 		}
-		n, _ := p.Name()
+		n, _ := nameOf(p)
 		n = printable(strings.TrimSuffix(strings.ToLower(n), ".exe"))
 		for _, a := range names {
 			// "claude" matches claude and claude-1.2, not claudette; "pi" never matches pip.

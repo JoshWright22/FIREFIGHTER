@@ -641,7 +641,7 @@ func Names() map[string]bool {
 	m := map[string]bool{}
 	ps, _ := process.Processes()
 	for _, p := range ps {
-		if n, err := p.Name(); err == nil {
+		if n, err := nameOf(p); err == nil {
 			m[strings.ToLower(n)] = true
 		}
 	}
@@ -653,7 +653,7 @@ func Name(pid int) string {
 	if err != nil {
 		return ""
 	}
-	n, _ := p.Name()
+	n, _ := nameOf(p)
 	return printable(strings.ToLower(n))
 }
 

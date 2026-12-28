@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,10 +24,12 @@ func TestHistoryRecordsWhoUsedWhatEachMinute(t *testing.T) {
 		d.sampleHistory(m0.Add(time.Duration(s)*time.Second), 2)
 	}
 	d.sampleHistory(m0.Add(61*time.Second), 2) // the minute closes
-	if len(d.hist) != 1 {
-		t.Fatalf("%d samples", len(d.hist))
+	kept := func() []Sample { return d.historySince(time.Unix(0, 0)) }
+	hist := kept()
+	if len(hist) != 1 {
+		t.Fatalf("%d samples", len(hist))
 	}
-	s := d.hist[0]
+	s := hist[0]
 	if s.CPU["p"] != 4 || s.CPU["you"] != 2 || s.Mem["p"] != 6 || s.Mem["you"] != 4 || s.Mem["outside"] != 2 || s.Out["hub-apply"] != 2 || s.VMem["p"] != 5 || s.VMem["you"] != 2 || s.GPU["you"] != 20 {
 		t.Fatalf("who used what: %+v", s)
 	}
@@ -46,15 +50,15 @@ func TestHistoryRecordsWhoUsedWhatEachMinute(t *testing.T) {
 	for s := 62; s < 122; s += 2 {
 		d.sampleHistory(m0.Add(time.Duration(s)*time.Second), 2)
 	}
-	if len(d.hist) != 2 {
-		t.Fatalf("%d samples", len(d.hist))
+	if hist = kept(); len(hist) != 2 {
+		t.Fatalf("%d samples", len(hist))
 	}
-	for _, mk := range d.hist[1].Jobs {
+	for _, mk := range hist[1].Jobs {
 		if mk.ID == w.ID && mk.W != "" {
 			t.Fatalf("reason sent again: %+v", mk)
 		}
 	}
-	from := d.historySince(time.Unix(d.hist[1].T*60, 0))
+	from := d.historySince(time.Unix(hist[1].T*60, 0))
 	if len(from) != 1 {
 		t.Fatalf("since: %d", len(from))
 	}
@@ -63,8 +67,22 @@ func TestHistoryRecordsWhoUsedWhatEachMinute(t *testing.T) {
 			t.Fatalf("reason not carried to the page's first minute: %+v", mk)
 		}
 	}
-	// It survives a guard restart.
-	if got := loadHistory(time.Now()); len(got) != 2 || got[0].CPU["p"] != 4 {
+	// It survives a guard restart, which drops what is older than a day and a line cut short.
+	b, err := os.ReadFile(historyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fmt.Sprintf("{\"t\":%d,\"u\":\"away\"}\n", time.Now().Unix()/60-historyKeep-5)
+	if err := os.WriteFile(historyPath(), []byte(old+string(b)+`{"t":99999999,"u":"aw`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := trimHistory(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(historyPath()); string(after) != string(b) {
+		t.Fatalf("trimmed to %s, want %s", after, b)
+	}
+	if got := kept(); len(got) != 2 || got[0].CPU["p"] != 4 {
 		t.Fatalf("reloaded: %+v", got)
 	}
 }

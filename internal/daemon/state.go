@@ -191,24 +191,21 @@ func (s saved) write() error {
 	return os.Rename(tmp, statePath())
 }
 
-// writeMap writes `,"name":{...}`, one entry per line.
+// writeMap writes `,"name":{...}`, an entry at a time.
 func writeMap[V any](w *bufio.Writer, name string, m map[string]V) error {
 	_, _ = w.WriteString(",\n\"" + name + "\":{")
 	sep := "\n"
+	enc := json.NewEncoder(w) // straight into w (json.Marshal returns a copy); it ends each value with a newline
 	for k, v := range m {
-		key, err := json.Marshal(k)
-		if err != nil {
-			return err
-		}
-		val, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
 		_, _ = w.WriteString(sep)
-		_, _ = w.Write(key)
+		if err := enc.Encode(k); err != nil {
+			return err
+		}
 		_ = w.WriteByte(':')
-		_, _ = w.Write(val)
-		sep = ",\n"
+		if err := enc.Encode(v); err != nil {
+			return err
+		}
+		sep = ","
 	}
 	_, _ = w.WriteString("}")
 	return nil

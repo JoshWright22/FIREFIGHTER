@@ -46,7 +46,6 @@ type Daemon struct {
 	names          map[string]bool
 	namesAt        time.Time
 	foreign        map[string]float64 // non-job GPU users -> %
-	hist           []Sample           // the last day, a sample a minute (history.go)
 	histLoaded     bool
 	histAppended   int
 	histAcc        histAcc

@@ -138,6 +138,7 @@ type platformReader struct {
 	ok         bool
 	adapters   []dxgiAdapter
 	adaptersAt time.Time
+	buf        []byte // array's, reused: it is read several times a second
 }
 
 func newPlatformReader() *platformReader {
@@ -173,7 +174,11 @@ func (p *platformReader) array(counter uintptr) map[string]float64 {
 	if size == 0 {
 		return out
 	}
-	buf := make([]byte, size)
+	if int(size) > len(p.buf) {
+		p.buf = make([]byte, size+size/4)
+	}
+	buf := p.buf
+	size = uint32(len(buf))
 	if r, _, _ := pdhGetArray.Call(counter, 0x200, uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&buf[0]))); r != 0 {
 		return out
 	}
@@ -271,11 +276,12 @@ func luidOf(inst string) string {
 }
 
 func pidOf(instance string) int {
-	f := strings.Split(instance, "_")
-	if len(f) < 2 || f[0] != "pid" {
+	rest, ok := strings.CutPrefix(instance, "pid_")
+	if !ok {
 		return 0
 	}
-	pid, _ := strconv.Atoi(f[1])
+	id, _, _ := strings.Cut(rest, "_")
+	pid, _ := strconv.Atoi(id)
 	return pid
 }
 

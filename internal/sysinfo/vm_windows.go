@@ -43,32 +43,27 @@ func Trim(pid int) error {
 // vmHost sums the working sets of the WSL2 / Hyper-V VM worker processes (vmmem, vmmemWSL). They
 // are protected processes: only the system-wide process list shows their memory.
 func vmHost() float64 {
-	size := uint32(1 << 20)
-	for try := 0; try < 4; try++ {
-		buf := make([]byte, size)
-		var need uint32
-		err := windows.NtQuerySystemInformation(windows.SystemProcessInformation, unsafe.Pointer(&buf[0]), size, &need)
-		if err != nil {
-			if need <= size {
-				return 0
-			}
-			size = need + 1<<16 // the list grew meanwhile
-			continue
+	var total uint64
+	processTable(func(p *windows.SYSTEM_PROCESS_INFORMATION) {
+		if vmProcess(p) {
+			total += uint64(p.WorkingSetSize)
 		}
-		var total uint64
-		for off := uint32(0); int(off)+int(unsafe.Sizeof(windows.SYSTEM_PROCESS_INFORMATION{})) <= len(buf); {
-			p := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
-			if strings.HasPrefix(strings.ToLower(p.ImageName.String()), "vmmem") {
-				total += uint64(p.WorkingSetSize)
-			}
-			if p.NextEntryOffset == 0 {
-				break
-			}
-			off += p.NextEntryOffset
-		}
-		return gb(total)
+	})
+	return gb(total)
+}
+
+// vmProcess: a WSL2 / Hyper-V VM worker, compared in place (the table has hundreds of names).
+func vmProcess(p *windows.SYSTEM_PROCESS_INFORMATION) bool {
+	const want = "vmmem"
+	if p.ImageName.Buffer == nil || int(p.ImageName.Length/2) < len(want) {
+		return false
 	}
-	return 0
+	for i, c := range unsafe.Slice(p.ImageName.Buffer, len(want)) {
+		if c|0x20 != uint16(want[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // wsl runs the system's own wsl.exe (never one found on the PATH).
@@ -154,32 +149,13 @@ func volume(abs string) string {
 // VMCPUSeconds is the CPU time (user + kernel, seconds) the WSL2 / Hyper-V VM worker processes have
 // used: the work running inside the VM, which no Windows process tree shows.
 func VMCPUSeconds() float64 {
-	size := uint32(1 << 20)
-	for try := 0; try < 4; try++ {
-		buf := make([]byte, size)
-		var need uint32
-		err := windows.NtQuerySystemInformation(windows.SystemProcessInformation, unsafe.Pointer(&buf[0]), size, &need)
-		if err != nil {
-			if need <= size {
-				return 0
-			}
-			size = need + 1<<16
-			continue
+	var total int64
+	processTable(func(p *windows.SYSTEM_PROCESS_INFORMATION) {
+		if vmProcess(p) {
+			total += p.UserTime + p.KernelTime
 		}
-		var total int64
-		for off := uint32(0); int(off)+int(unsafe.Sizeof(windows.SYSTEM_PROCESS_INFORMATION{})) <= len(buf); {
-			p := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
-			if strings.HasPrefix(strings.ToLower(p.ImageName.String()), "vmmem") {
-				total += p.UserTime + p.KernelTime
-			}
-			if p.NextEntryOffset == 0 {
-				break
-			}
-			off += p.NextEntryOffset
-		}
-		return float64(total) / 1e7 // 100 ns units
-	}
-	return 0
+	})
+	return float64(total) / 1e7 // 100 ns units
 }
 
 // WSLJob stops, continues, kills or pins the Linux processes of job id in every running WSL

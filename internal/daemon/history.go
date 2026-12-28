@@ -6,6 +6,7 @@ package daemon
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"math"
 	"os"
@@ -67,37 +68,67 @@ type histAcc struct {
 
 func historyPath() string { return filepath.Join(config.Home(), "history.ndjson") }
 
-// loadHistory reads the kept history (the last day of it).
-func loadHistory(now time.Time) []Sample {
-	f, err := os.Open(historyPath())
+// readHistory gives f each line of the kept history (the last day of it) and its minute. The guard
+// holds none of it: a day is megabytes in memory, and only an open view page asks for it.
+func readHistory(now time.Time, f func(minute int64, line []byte)) error {
+	file, err := os.Open(historyPath())
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
 	}
-	defer f.Close()
-	var out []Sample
+	defer file.Close()
 	since := now.Unix()/60 - historyKeep
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<16), 1<<22)
+	sc := bufio.NewScanner(file)
+	sc.Buffer(make([]byte, 1<<14), 1<<22)
 	for sc.Scan() {
-		var s Sample
-		if json.Unmarshal(sc.Bytes(), &s) == nil && s.T > since {
-			out = append(out, s)
+		if m := lineMinute(sc.Bytes()); m > since {
+			f(m, sc.Bytes())
 		}
 	}
-	return out
+	return sc.Err()
 }
 
-// writeHistory rewrites the file with what is kept (it only grows by appends otherwise).
-func writeHistory(h []Sample) error {
-	var b []byte
-	for _, s := range h {
-		line, err := json.Marshal(s)
-		if err != nil {
-			return err
-		}
-		b = append(append(b, line...), '\n')
+// lineMinute is the minute a history line is for, without decoding the rest of it (0: not a line of
+// ours). t is a Sample's first field.
+func lineMinute(line []byte) int64 {
+	rest, ok := bytes.CutPrefix(line, []byte(`{"t":`))
+	if !ok || !bytes.HasSuffix(line, []byte("}")) { // cut short by a crash
+		return 0
 	}
-	return writeAtomic(historyPath(), b, 0o600)
+	var m int64
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			break
+		}
+		m = m*10 + int64(c-'0')
+	}
+	return m
+}
+
+// trimHistory cuts the file back to what is kept (it only grows by appends otherwise).
+func trimHistory(now time.Time) error {
+	tmp := historyPath() + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriterSize(f, 1<<14)
+	err = readHistory(now, func(_ int64, line []byte) {
+		_, _ = w.Write(line) // a bufio.Writer keeps its first error: Flush returns it
+		_ = w.WriteByte('\n')
+	})
+	if ferr := w.Flush(); err == nil {
+		err = ferr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp, historyPath())
 }
 
 func appendHistory(s Sample) error {
@@ -131,8 +162,7 @@ func owner(j *job) string {
 func (d *Daemon) sampleHistory(now time.Time, dt float64) {
 	if !d.histLoaded {
 		d.histLoaded = true
-		d.hist = loadHistory(now)
-		if err := writeHistory(d.hist); err != nil {
+		if err := trimHistory(now); err != nil {
 			logf("history: %v", err)
 		}
 		d.histAppended = 0
@@ -247,16 +277,10 @@ func (d *Daemon) recordMinute(now time.Time) {
 		}
 	}
 	sort.Slice(s.Jobs, func(x, y int) bool { return s.Jobs[x].ID < s.Jobs[y].ID })
-	d.hist = append(d.hist, s)
-	if len(d.hist) > historyKeep {
-		d.hist = append([]Sample(nil), d.hist[len(d.hist)-historyKeep:]...)
-	}
 	d.histAppended++
-	var err error
-	if d.histAppended > historyKeep { // once a day the file is cut back to the last day
-		err, d.histAppended = writeHistory(d.hist), 0
-	} else {
-		err = appendHistory(s)
+	err := appendHistory(s)
+	if err == nil && d.histAppended > historyKeep { // once a day the file is cut back to the last day
+		err, d.histAppended = trimHistory(now), 0
 	}
 	if err != nil && now.Sub(d.histErrAt) > time.Hour {
 		d.histErrAt = now
@@ -270,26 +294,33 @@ func (d *Daemon) historySince(since time.Time) []Sample {
 	m := since.Unix() / 60
 	why := map[string]string{}
 	var out []Sample
-	for _, s := range d.hist {
-		if s.T < m {
+	err := readHistory(time.Now(), func(at int64, line []byte) {
+		if at < m && !bytes.Contains(line, []byte(`"w":`)) {
+			return // no reason to carry forward
+		}
+		var s Sample
+		if json.Unmarshal(line, &s) != nil {
+			return
+		}
+		if at < m {
 			for _, mk := range s.Jobs {
 				if mk.W != "" {
 					why[mk.ID] = mk.W
 				}
 			}
-			continue
+			return
 		}
-		if len(out) == 0 && len(why) > 0 {
-			c := s
-			c.Jobs = append([]Mark(nil), s.Jobs...)
-			for i := range c.Jobs {
-				if c.Jobs[i].W == "" {
-					c.Jobs[i].W = why[c.Jobs[i].ID]
+		if len(out) == 0 {
+			for i := range s.Jobs {
+				if s.Jobs[i].W == "" {
+					s.Jobs[i].W = why[s.Jobs[i].ID]
 				}
 			}
-			s = c
 		}
 		out = append(out, s)
+	})
+	if err != nil {
+		logf("history: %v", err)
 	}
 	return out
 }

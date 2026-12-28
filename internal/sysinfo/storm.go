@@ -50,7 +50,7 @@ func Storms(p StormParams, skip map[int]bool) []Storm {
 	infos := make([]procInfo, 0, len(ps))
 	for _, pr := range ps {
 		pr := pr
-		n, err := pr.Name()
+		n, err := nameOf(pr)
 		if err != nil {
 			continue
 		}
