@@ -3,11 +3,14 @@ package daemon
 // Job completion, receipts, and learning from finished runs.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"math"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/JoshWright22/firefighter/internal/policy"
 	"github.com/JoshWright22/firefighter/internal/sysinfo"
 	"github.com/JoshWright22/firefighter/internal/usage"
 )
@@ -139,6 +142,26 @@ func round1(f float64) float64 { return math.Round(f*10) / 10 }
 // at 1.9 and 0.2 with other jobs let in on top.
 func (h *History) finished() bool { return h.Finished || len(h.Ratios) > 0 }
 
+// commandID names one exact command line, arguments included, without keeping its text.
+func commandID(cmd string) string {
+	h := sha256.Sum256([]byte(cmd))
+	return hex.EncodeToString(h[:6])
+}
+
+// overTrust: how long a run that took more VRAM than it declared keeps the command's declarations
+// from being believed.
+const overTrust = 14 * 24 * time.Hour
+
+// otherVariant: t runs the same script as the run that reached the learned VRAM peak, but with
+// other arguments and a smaller declaration, and the command's runs have kept to what they declared:
+// the peak is that variant's, not this one's. 12/27: UNOMi's one-process "fullrun.py run old"
+// (--vram 5.5) waited for 9.2 GB with 8.7 free, the figure of its two-process "run new --procs 2"
+// (declared 8.2, took 7.7).
+func (h *History) otherVariant(t *policy.Ticket, now time.Time) bool {
+	return h.PeakDecl > 0 && t.VRAMGB > 0 && t.VRAMGB < 0.9*h.PeakDecl && t.Command != "" &&
+		commandID(t.Command) != h.PeakCmd && !h.VRAMOOM && now.Sub(h.VRAMOver) > overTrust
+}
+
 // learnRun adds one finished run to its command's usage histograms: the peaks of what it must not
 // run out of (RAM, VRAM, disk written) and the means of what it can be throttled on (CPUs, GPU
 // load, network). A run stopped for lack of RAM records more than it reached (usage.OOMBump): its
@@ -181,6 +204,14 @@ func (d *Daemon) learnRun(h *History, j *job, now time.Time) {
 			vram = usage.OOMBump(j.peakVRAM)
 			if t, _ := d.snap.VRAMTotal(); t > 0 {
 				vram = math.Min(vram, t)
+			}
+		}
+		if vram > 0 {
+			if vram > j.VRAMGB {
+				h.VRAMOver = now // undeclared, or more than declared
+			}
+			if h.VRAM == nil || vram >= h.VRAM.Max() {
+				h.PeakDecl, h.PeakCmd = j.VRAMGB, commandID(j.Command)
 			}
 		}
 		if !cut(h.VRAM, vram) {

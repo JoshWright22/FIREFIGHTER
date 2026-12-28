@@ -32,6 +32,11 @@ type History struct {
 	RAMMeasure int `json:"ram_measure,omitempty"`
 	// VRAMOOM: a run of it failed with the GPU out of memory: a lower --vram is not believed.
 	VRAMOOM bool `json:"vram_oom,omitempty"`
+	// The run that reached the highest VRAM: what it declared and which exact command it was
+	// (a hash), and when a run last took more than it declared (otherVariant).
+	PeakDecl float64   `json:"peak_decl,omitempty"`
+	PeakCmd  string    `json:"peak_cmd,omitempty"`
+	VRAMOver time.Time `json:"vram_over,omitempty"`
 	// One sample per finished run, older runs fading (usage.AddRun): peaks for what a job must not
 	// run out of, means for what it can be throttled on.
 	RAM  *usage.Hist `json:"ram,omitempty"`      // peak RAM, GB

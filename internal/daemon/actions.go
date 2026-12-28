@@ -187,6 +187,7 @@ func (d *Daemon) act(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var changed []string
+		lowered, learned := a.VRAMGB > 0 && a.VRAMGB < j.VRAMGB, math.Max(j.NeedVRAM, j.LearnedVRAM)
 		if a.RAMGB > 0 {
 			changed = append(changed, fmt.Sprintf("ram %.1f -> %.1f GB", j.RAMGB, a.RAMGB))
 			j.RAMGB = a.RAMGB
@@ -216,6 +217,9 @@ func (d *Daemon) act(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.fillNeeds(j.Ticket)
+		if h := d.st.History[histKey(j.Ticket)]; lowered && j.LearnedVRAM == 0 && h != nil && learned > j.NeedVRAM {
+			j.LearnedVRAM = learned // cut down while waiting, to fit: beside other GPU jobs what was known still counts
+		}
 		logf("%s: amended (%s); now needs %.1f GB RAM %.1f GB VRAM", j.Name, strings.Join(changed, ", "), j.NeedRAM, j.NeedVRAM)
 	case "bid": // re-bid while waiting, after reading the market
 		if a.Minutes < 1 || a.Minutes > 10 {

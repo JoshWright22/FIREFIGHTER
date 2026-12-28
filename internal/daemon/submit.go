@@ -420,6 +420,9 @@ func (d *Daemon) fillNeeds(t *policy.Ticket) {
 			// admission (gpuGate) and in what it reserves against others (reservedVRAM). Review gate
 			// 11/23: otherwise a co-tenant runs out of memory and loses its run.
 			t.LearnedVRAM, t.NeedVRAM = t.NeedVRAM, t.VRAMGB
+			if h.otherVariant(t, time.Now()) {
+				t.LearnedVRAM = 0
+			}
 		}
 		if prior && t.VRAMGB == 0 && priorVRAM > 0 {
 			t.NeedVRAM = priorVRAM
