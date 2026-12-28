@@ -232,7 +232,12 @@ func blockerText(j *job, why string) string {
 		why += fmt.Sprintf(" (counted at its declared --ram %.1f GB; its past runs point to %.1f GB, so if it grows past that it is suspended for the human, not killed)", j.RAMGB, j.LearnedRAM)
 	}
 	if j.Band == policy.BandSpot {
-		why += " [spot: over budget or --spot, so it goes after in-budget jobs and is preempted first; it still runs whenever there is room]"
+		// Which of the two: 12/27 a day of jobs sent with --spot read as projects out of budget.
+		reason := "its project is out of budget"
+		if j.Spot {
+			reason = "sent with --spot"
+		}
+		why += " [spot: " + reason + ", so it goes after in-budget jobs and is preempted first; it still runs whenever there is room]"
 	}
 	return why
 }
