@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -238,6 +239,9 @@ func daemonCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The guard's data is small and long-lived, and it runs all day: collect garbage at half the usual
+	// growth, so its peak stays near what it really holds.
+	debug.SetGCPercent(50)
 	d := daemon.New(version)
 	d.Exe = exe
 	err = d.Serve()

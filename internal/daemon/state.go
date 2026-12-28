@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -103,8 +104,8 @@ type OpenJob struct {
 
 type saved struct {
 	Accounts map[string]*policy.Account `json:"accounts"`
-	History  map[string]*History        `json:"history"`
-	Receipts map[string]*Receipt        `json:"receipts"`
+	History  map[string]*History        `json:"history,omitempty"`  // written entry by entry (write)
+	Receipts map[string]*Receipt        `json:"receipts,omitempty"` // written entry by entry (write)
 	Plans    []*Plan                    `json:"plans"`
 	// Frozen: processes the daemon suspended (pid -> start time), so a daemon that dies mid-game
 	// can thaw them on its next start even when no client re-registers them (adopted work).
@@ -156,16 +157,61 @@ func load() saved {
 	return s
 }
 
+// write streams the state to disk: history and receipts, nearly all of it, go one entry at a time.
+// Built whole and indented, a 5.7 MB state took several copies of itself in memory every 10 s, the
+// guard's largest use (Josh 12/28: "manage agent's usage of memory without taking up a bunch
+// ourselves"). They go last, so a file cut short still holds what salvage needs.
 func (s saved) write() error {
-	b, err := json.MarshalIndent(s, "", " ")
+	small := s
+	small.History, small.Receipts = nil, nil
+	head, err := json.Marshal(small)
 	if err != nil {
 		return err
 	}
 	tmp := statePath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
+	w := bufio.NewWriterSize(f, 1<<16)
+	_, _ = w.Write(head[:len(head)-1]) // a bufio.Writer keeps its first error: Flush returns it
+	if err = writeMap(w, "history", s.History); err == nil {
+		err = writeMap(w, "receipts", s.Receipts)
+	}
+	_, _ = w.WriteString("}\n")
+	if ferr := w.Flush(); err == nil {
+		err = ferr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err // the last good state.json stays
+	}
 	return os.Rename(tmp, statePath())
+}
+
+// writeMap writes `,"name":{...}`, one entry per line.
+func writeMap[V any](w *bufio.Writer, name string, m map[string]V) error {
+	_, _ = w.WriteString(",\n\"" + name + "\":{")
+	sep := "\n"
+	for k, v := range m {
+		key, err := json.Marshal(k)
+		if err != nil {
+			return err
+		}
+		val, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		_, _ = w.WriteString(sep)
+		_, _ = w.Write(key)
+		_ = w.WriteByte(':')
+		_, _ = w.Write(val)
+		sep = ",\n"
+	}
+	_, _ = w.WriteString("}")
+	return nil
 }
 
 // saveState writes state.json now and says so when it can't (a full disk would otherwise lose

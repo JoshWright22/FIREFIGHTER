@@ -1,3 +1,7 @@
+// Off whatever the build's crypto module defaults to (release builds pick one with GOFIPS140 for its
+// size, AGENTS.md).
+//go:debug fips140=off
+
 // Command firefighter lets AI agents share one computer's GPU, CPU and RAM while the human always comes first.
 //
 // It is a single binary: a local scheduler daemon, the CLI agents queue heavy work through
@@ -8,9 +12,11 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/JoshWright22/firefighter/internal/client"
 	"github.com/JoshWright22/firefighter/internal/mcp"
+	"github.com/JoshWright22/firefighter/internal/sysinfo"
 	"github.com/JoshWright22/firefighter/internal/ui"
 )
 
@@ -68,6 +74,12 @@ func main() {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") && cmd != "run" {
 		fmt.Print(commandHelp(cmd))
 		os.Exit(0)
+	}
+	switch cmd {
+	case "run", "wait", "events":
+		// One of these sits beside every job and every agent that waits for one, for hours, doing
+		// nothing but a long poll: what starting up took goes back.
+		time.AfterFunc(sysinfo.IdleAfter, sysinfo.GiveBack)
 	}
 	var err error
 	code := 0

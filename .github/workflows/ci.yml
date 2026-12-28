@@ -9,6 +9,8 @@ permissions:
 # Hosted Windows runners run as an elevated admin; the guard refuses that by default.
 env:
   FIREFIGHTER_ALLOW_ELEVATED: "1"
+  # The release's crypto module (.goreleaser.yml)
+  GOFIPS140: v1.0.0
 jobs:
   test:
     name: test (${{ matrix.os }})
@@ -55,6 +57,10 @@ jobs:
         shell: bash
         run: |
           go build -trimpath -ldflags "-w -X main.version=0.0.0-ci" -o "$RUNNER_TEMP/firefighter$([ "$RUNNER_OS" = Windows ] && echo .exe)" ./cmd/firefighter
+          if go tool nm -size "$RUNNER_TEMP/firefighter$([ "$RUNNER_OS" = Windows ] && echo .exe)" | awk '$2 ~ /^[0-9]+$/ && $2 > 8388608 {print; big=1} END {exit !big}'; then
+            echo "the program holds a buffer over 8 MB: every helper process would carry it (AGENTS.md)" >&2
+            exit 1
+          fi
           if [ "$RUNNER_OS" = Windows ]; then
             go build -trimpath -ldflags "-w -H windowsgui" -o "$RUNNER_TEMP/firefighterw.exe" ./cmd/firefighterw
           fi

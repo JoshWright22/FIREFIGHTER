@@ -5,7 +5,9 @@ builds:
     # Not the project's name (FIREFIGHTER, after the repository): install.sh and the self-updater
     # look for a program called firefighter, and Linux and macOS tell the two apart.
     binary: firefighter
-    env: [CGO_ENABLED=0]
+    # GOFIPS140: the crypto module without the 32 MB scratch buffer Go 1.26+ builds into every program.
+    # On Windows each helper process (one per agent and per job) held it. FIPS mode itself stays off.
+    env: [CGO_ENABLED=0, GOFIPS140=v1.0.0]
     goos: [windows, linux, darwin]
     goarch: [amd64, arm64]
     flags: ["-trimpath"]
