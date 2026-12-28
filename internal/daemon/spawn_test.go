@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/JoshWright22/firefighter/internal/sysinfo"
 )
 
 func TestSpawnArgs(t *testing.T) {
@@ -26,6 +28,16 @@ func TestSpawnArgs(t *testing.T) {
 	if err := spawnArgs([]string{"--", "tool", "--log", "x", "--id", "y"}); err != nil {
 		t.Errorf("flags after -- belong to the command: %v", err)
 	}
+}
+
+// runnerExits has the test's clean-up wait for a runner it started: while that lives, its log is open
+// and Windows won't delete the test's folder (CI 12/28, windows-11-arm).
+func runnerExits(t *testing.T, sp *Spawn) {
+	t.Cleanup(func() {
+		for end := time.Now().Add(20 * time.Second); sysinfo.Same(sp.PID, sp.PIDAt) && time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
 }
 
 // 12/20 17:38: a guard restart lost three queued detached jobs: their runners died with the old
@@ -51,6 +63,7 @@ func TestLostRunnerIsStartedAgain(t *testing.T) {
 	d.jobs[w.ID] = w
 	d.prevQueued = map[string]OpenJob{lost.Req.ID: {Client: 999999, Seen: now.Add(-time.Hour)}}
 	d.respawnLost(now)
+	runnerExits(t, lost)
 	if lost.Respawns != 1 || lost.PID == 999999 || d.st.Spawns[lost.Req.ID] == nil {
 		t.Fatalf("the lost runner is started again: %+v", lost)
 	}
@@ -94,6 +107,7 @@ func TestDeadRunnerOfAWaitingJobIsStartedAgain(t *testing.T) {
 	if sp == nil || sp.Respawns != 1 || sp.PID == 999999 {
 		t.Fatalf("its runner is started again: %+v", sp)
 	}
+	runnerExits(t, sp)
 	if q := d.prevQueued[j.ID]; q.Client != sp.PID || !q.Seen.Equal(j.Created) {
 		t.Fatalf("it keeps its place (queued since it was submitted): %+v", q)
 	}
