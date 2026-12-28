@@ -55,6 +55,7 @@ type job struct {
 	ctrSeen      string
 	ownerAgent   int       // pid of the agent session that submitted it (0: a human)
 	ownerCreated int64     // its start time (a reused pid isn't the same session)
+	home         string    // the repo its agent works in, when it runs from a scratch folder (homeOf)
 	ackBusy      time.Time // acked the pause but still computing on the GPU since then
 	// held: the guard suspended it to free a resource the human is short of ("ram" | "disk"); it
 	// resumes where it stopped once there is room again. Nothing it computed is lost.

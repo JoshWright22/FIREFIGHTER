@@ -42,6 +42,7 @@ type Spawn struct {
 	Owner    int          `json:"owner"`
 	OwnerAt  int64        `json:"owner_at"`
 	Human    bool         `json:"human,omitempty"`
+	Home     string       `json:"home,omitempty"` // the repo that session works in (homeOf)
 	At       time.Time    `json:"at"`
 	Respawns int          `json:"respawns,omitempty"`
 }
@@ -95,7 +96,7 @@ func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, human := d.sessionOf(caller)
-	ownerAt := sysinfo.Created(owner)
+	ownerAt, home := sysinfo.Created(owner), homeOf(owner, req.Cwd)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -108,7 +109,7 @@ func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusLocked, "job "+req.ID+" is already starting: firefighter wait "+req.ID)
 		return
 	}
-	sp := &Spawn{Req: req, Owner: owner, OwnerAt: ownerAt, Human: human}
+	sp := &Spawn{Req: req, Owner: owner, OwnerAt: ownerAt, Human: human, Home: home}
 	if err := d.startRunner(sp, now); err != nil {
 		fail(w, 500, "couldn't start the runner: "+err.Error())
 		return

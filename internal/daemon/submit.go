@@ -52,6 +52,10 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	// and the agent session it belongs to. Looked up before taking the lock (it lists sockets).
 	caller := callerPID(r)
 	owner, human := d.sessionOf(caller)
+	named, home := req.Project != policy.ProjectOf(req.Cwd), "" // named by hand: it goes by that name
+	if !named {
+		home = homeOf(owner, req.Cwd)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := time.Now()
@@ -67,6 +71,9 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	if s, ok := d.spawnedOwner(t.ID, caller); ok {
 		// A runner the guard started for an agent (FIREFIGHTER#1): the job is that agent's.
 		owner, human, ownerAt = s.Owner, s.Human, s.OwnerAt
+		if !named {
+			home = s.Home
+		}
 	}
 	if t.Minutes < 0 || math.IsNaN(t.Minutes) {
 		t.Minutes = 0
@@ -267,7 +274,7 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	j := newJob(&t)
-	j.ownerAgent, j.ownerCreated = owner, ownerAt
+	j.ownerAgent, j.ownerCreated, j.home = owner, ownerAt, home
 	j.clientAt = clientAt
 	j.human = human
 	if reclaim {

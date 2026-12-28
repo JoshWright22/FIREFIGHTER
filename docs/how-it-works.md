@@ -123,6 +123,11 @@ and `firefighter config set` run from an agent's session follows the same rule.
   changes a waiting job's declarations in place: same id, same waiting `firefighter run`, same place
   in line. When a job's own declaration misses by a little, its wait line says what would start it
   ("would start now with --vram 8.8 (declared 9.0): firefighter amend <id> --vram 8.8").
+- **Turns go by repo, not by folder.** A project is named after its folder, so one repo's helpers in
+  scratch folders look like several projects. When a waiting job claims the turn of "a project with
+  nothing on stage" (10 minutes in line), a job from a scratch folder (outside any repo, or in the
+  temp folder) counts as the repo its agent works in, unless `--project` names one. Budgets and
+  learned history stay per project.
 - **A job that comes back keeps its wait.** When a waiting job's client stops (an agent's shell hit
   its time limit), the job leaves the line. Submitted again by an agent within 30 minutes (same
   project, name and command), it counts the minutes it had already waited, once; the time away isn't

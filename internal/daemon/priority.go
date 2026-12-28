@@ -41,7 +41,7 @@ const fairTurnAfter = 10 * time.Minute
 
 // fairTurn: j's turn has come (fairTurnAfter). A bot's job has none: it waits for project work.
 func (d *Daemon) fairTurn(j *job, now time.Time) bool {
-	return !j.Background && now.Sub(j.Created) >= fairTurnAfter && !d.onStage(j.Project)
+	return !j.Background && now.Sub(j.Created) >= fairTurnAfter && !d.onStage(j.party())
 }
 
 // order is the line: policy.Order, with the jobs whose turn has come first among those of the same
@@ -67,10 +67,10 @@ func (d *Daemon) order(waiting []*policy.Ticket, now time.Time, rng *rand.Rand) 
 	return out
 }
 
-// onStage: the project has a job started or about to start.
-func (d *Daemon) onStage(project string) bool {
+// onStage: the party has a job started or about to start.
+func (d *Daemon) onStage(party string) bool {
 	for _, j := range d.jobs {
-		if j.Project == project && (j.State == "running" || j.State == "granted") {
+		if j.party() == party && (j.State == "running" || j.State == "granted") {
 			return true
 		}
 	}
@@ -95,7 +95,7 @@ func (d *Daemon) priorityHold(j *job, ctx *admitCtx) Decision {
 	var by *prioHold
 	for i := range ctx.holds {
 		h := &ctx.holds[i]
-		if h.prio < prio || (h.prio == prio && !(h.turn && d.onStage(j.Project))) {
+		if h.prio < prio || (h.prio == prio && !(h.turn && d.onStage(j.party()))) {
 			continue
 		}
 		reserved += h.ramGB
@@ -128,7 +128,7 @@ func (d *Daemon) priorityHold(j *job, ctx *admitCtx) Decision {
 	}
 	if turn {
 		return blocked(blockPriority, fmt.Sprintf("%s has waited %.0f min or more with nothing of its project running and starts first for this %s; %s already has a job on stage, and this one passes only if it ends within ~%.0f min, half the wait expected (it declares %.0f)",
-			by.name, fairTurnAfter.Minutes(), what, j.Project, startIn, j.Minutes), true)
+			by.name, fairTurnAfter.Minutes(), what, j.party(), startIn, j.Minutes), true)
 	}
 	hold := blocked(blockPriority, fmt.Sprintf("a bid-%d job (%s) waits for this %s and starts first; this bid-%d job passes it only if it ends before then (it declares %.0f min; that one should start in ~%.0f min)",
 		by.prio, by.name, what, prio, j.Minutes, startIn), true)

@@ -62,4 +62,7 @@ func TestProjectOfWorktree(t *testing.T) {
 	if got := ProjectOf(plain); got != "notes" {
 		t.Fatalf("plain folder %q", got)
 	}
+	if got := RepoOf(filepath.Join(wt, "src")); got != "myrepo" {
+		t.Fatalf("a worktree's repo is %q, want myrepo", got)
+	}
 }

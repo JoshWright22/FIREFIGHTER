@@ -13,6 +13,15 @@ import (
 // one learned history and one storage space instead of one per checkout (review 11/20, after T3
 // Code's stable project identity).
 func ProjectOf(dir string) string {
+	if repo := RepoOf(dir); repo != "" {
+		return repo
+	}
+	return filepath.Base(dir)
+}
+
+// RepoOf is the name of the git repo a folder is in ("" outside one); a linked worktree's is its main
+// repo's.
+func RepoOf(dir string) string {
 	for d := dir; ; d = filepath.Dir(d) {
 		g := filepath.Join(d, ".git")
 		if fi, err := os.Stat(g); err == nil {
@@ -24,7 +33,7 @@ func ProjectOf(dir string) string {
 			return filepath.Base(d)
 		}
 		if filepath.Dir(d) == d {
-			return filepath.Base(dir)
+			return ""
 		}
 	}
 }
