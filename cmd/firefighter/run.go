@@ -205,11 +205,12 @@ func detachArgs(r *runFlags, argv []string) []string {
 	return append(append(out, "--"), argv...)
 }
 
-func run(args []string) (int, error) {
+func run(args []string) (code int, err error) {
 	r, argv, err := parseRun(args)
 	if err != nil {
 		return 2, err
 	}
+	defer func() { leaveExit(r, code, err) }()
 	if r.minutes <= 0 {
 		ui.Say(ui.Ivory, "no --minutes given: assuming 30. Pass an honest estimate; it's your lease.")
 		r.minutes = 30
@@ -250,6 +251,11 @@ func run(args []string) (int, error) {
 		fmt.Println(id)
 		ui.Note("queued as %s; output in %s; `firefighter wait %s` for the receipt", id, log, id)
 		return 0, nil
+	}
+	if followable(r) {
+		if code, err, ok := follow(r, argv); ok {
+			return code, err
+		}
 	}
 	watchLauncher(r.log != "") // the internal --log form is the --detach child
 	c, err := client.Connect()

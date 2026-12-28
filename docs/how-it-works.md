@@ -132,6 +132,12 @@ and `firefighter config set` run from an agent's session follows the same rule.
   its time limit), the job leaves the line. Submitted again by an agent within 30 minutes (same
   project, name and command), it counts the minutes it had already waited, once; the time away isn't
   added. A job someone cancelled on purpose starts over.
+- **A job outlives its shell's time limit (Windows).** Agents' shell tools stop a command at a fixed
+  time. For an agent's job of 10 minutes or more, the guard runs the job and the agent's
+  `firefighter run` relays its output and exit code. If that command dies just as a shell above it
+  turns 30, 60, 90 or 120 minutes old (`guard.shell_limits`; `[]` turns this off) and the agent's
+  session is still open, the job goes on: the same command run again follows it, and so does
+  `firefighter wait <id>`. If it dies at any other moment, someone stopped it, and the job stops too.
 - **Start estimates follow the admission gate.** The schedule's time is shown when the job waits for
   a turn or for resources firefighter's running or granted jobs hold. First-run spacing and back-off
   set a minimum wait. Backfill holds follow the job at the head of the line. Unpredictable holds

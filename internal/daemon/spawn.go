@@ -45,6 +45,14 @@ type Spawn struct {
 	Home     string       `json:"home,omitempty"` // the repo that session works in (homeOf)
 	At       time.Time    `json:"at"`
 	Respawns int          `json:"respawns,omitempty"`
+	// Set for a job an agent's command follows (outlive.go): that command, the start times of it and
+	// the shells above it, and when the job went on without it.
+	Hosted     bool      `json:"hosted,omitempty"`
+	Follower   int       `json:"follower,omitempty"`
+	FollowerAt int64     `json:"follower_at,omitempty"`
+	Shells     []int64   `json:"shells,omitempty"`
+	Kept       time.Time `json:"kept,omitzero"`
+	seen       time.Time // the follower was alive then
 }
 
 // spawnArgs checks a spawn's run arguments: flags only before "--" (never the internal --id or
@@ -67,7 +75,24 @@ func spawnArgs(args []string) error {
 	return nil
 }
 
-func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) {
+// Hosted is the reply to a spawn.
+type Hosted struct {
+	ID     string `json:"id"`
+	Log    string `json:"log"`
+	PID    int    `json:"pid"`
+	PIDAt  int64  `json:"pid_at"`
+	Joined bool   `json:"joined,omitempty"` // host: the same command still open from a shell that hit its limit
+}
+
+func hostedReply(sp *Spawn) Hosted {
+	return Hosted{ID: sp.Req.ID, Log: LogPath(sp.Req.ID), PID: sp.PID, PIDAt: sp.PIDAt}
+}
+
+// spawn starts a detached job's runner; host starts one whose client follows it (outlive.go).
+func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) { d.startFor(w, r, false) }
+func (d *Daemon) host(w http.ResponseWriter, r *http.Request)  { d.startFor(w, r, true) }
+
+func (d *Daemon) startFor(w http.ResponseWriter, r *http.Request, followed bool) {
 	if runtime.GOOS != "windows" {
 		// Elsewhere a client's own detached runner (setsid) already outlives the agent's session.
 		fail(w, http.StatusNotImplemented, "the client starts detached runners itself here")
@@ -97,6 +122,12 @@ func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, human := d.sessionOf(caller)
 	ownerAt, home := sysinfo.Created(owner), homeOf(owner, req.Cwd)
+	var shells []int64
+	if followed {
+		if shells = shellsOf(caller, owner); !d.hostable(w, shells, human) {
+			return
+		}
+	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -109,13 +140,25 @@ func (d *Daemon) spawn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusLocked, "job "+req.ID+" is already starting: firefighter wait "+req.ID)
 		return
 	}
-	sp := &Spawn{Req: req, Owner: owner, OwnerAt: ownerAt, Human: human, Home: home}
+	sp := &Spawn{Req: req, Owner: owner, OwnerAt: ownerAt, Human: human, Home: home, Hosted: followed}
+	if followed {
+		if kept := d.keptJob(req, owner, ownerAt); kept != nil {
+			kept.follow(caller, shells, now)
+			d.saveState()
+			logf("job %s: its command was run again (pid %d); following the same job", kept.Req.ID, caller)
+			out := hostedReply(kept)
+			out.Joined = true
+			reply(w, out)
+			return
+		}
+		sp.follow(caller, shells, now)
+	}
 	if err := d.startRunner(sp, now); err != nil {
 		fail(w, 500, "couldn't start the runner: "+err.Error())
 		return
 	}
 	logf("job %s: runner started by the guard for pid %d (pid %d, no window)", req.ID, caller, sp.PID)
-	reply(w, map[string]any{"id": req.ID, "log": LogPath(req.ID), "pid": sp.PID})
+	reply(w, hostedReply(sp))
 }
 
 // LogPath is where a detached job's output goes.
@@ -140,6 +183,13 @@ func (d *Daemon) startRunner(sp *Spawn, now time.Time) error {
 		return err
 	}
 	defer f.Close()
+	errs := f
+	if sp.Hosted { // its follower has a stdout and a stderr to keep apart
+		if errs, err = os.OpenFile(ErrPath(sp.Req.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err != nil {
+			return err
+		}
+		defer errs.Close()
+	}
 	env := sp.Req.Env
 	if len(env) == 0 {
 		env = os.Environ()
@@ -147,7 +197,7 @@ func (d *Daemon) startRunner(sp *Spawn, now time.Time) error {
 	args := append([]string{"run", "--id", sp.Req.ID, "--log", log}, sp.Req.Args...)
 	for _, breakaway := range []bool{true, false} {
 		cmd := exec.Command(exe, args...)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = sp.Req.Cwd, f, f
+		cmd.Dir, cmd.Stdout, cmd.Stderr = sp.Req.Cwd, f, errs
 		cmd.Env = append(env, "NO_COLOR=1")
 		sysinfo.SpawnHidden(cmd, breakaway)
 		if err = cmd.Start(); err == nil {
@@ -194,7 +244,8 @@ func (d *Daemon) respawnLost(now time.Time) {
 		if j, ok := d.jobs[id]; ok && j.State != "done" {
 			continue
 		}
-		if _, done := d.st.Receipts[id]; done {
+		if _, done := d.st.Receipts[id]; done && (sp.Follower == 0 || !sysinfo.Same(sp.PID, sp.PIDAt)) {
+			// (An evicted attempt has a receipt too, and its runner is about to queue the next.)
 			delete(d.st.Spawns, id)
 			continue
 		}

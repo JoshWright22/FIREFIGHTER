@@ -197,6 +197,7 @@ func (d *Daemon) step(snap sysinfo.Snapshot, meas map[string]measured, rogues []
 	d.enforceCPU()
 	d.handleStorms(now)
 	d.ladder(now)
+	d.checkFollowers(now)
 	d.reap(now)
 	d.respawnLost(now)
 	d.refreshBands(now)

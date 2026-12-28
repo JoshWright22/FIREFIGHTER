@@ -233,6 +233,12 @@ func Rejoin(id string, within time.Duration) (*Client, daemon.View, error) {
 // ErrTaken: the job id is already queued by another live client (a raced --request-id submit).
 var ErrTaken = fmt.Errorf("taken")
 
+// Host has the guard run a job that this process follows (daemon/outlive.go).
+func (c *Client) Host(req daemon.SpawnRequest) (h daemon.Hosted, err error) {
+	err = c.do("POST", "/v1/host", req, &h)
+	return h, err
+}
+
 func (c *Client) Create(req daemon.Request) (daemon.View, error) {
 	var v daemon.View
 	return v, c.do("POST", "/v1/tickets", req, &v)

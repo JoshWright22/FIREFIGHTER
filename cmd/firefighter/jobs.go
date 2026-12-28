@@ -113,6 +113,12 @@ func wait(args []string) (int, error) {
 			fmt.Println(daemon.Defang(sysinfo.Printable(l)))
 		}
 	}
+	if tail := client.Tail(daemon.ErrPath(id), 2000); tail != "" { // a job its shell left behind (follow.go)
+		fmt.Println("--- stderr tail (untrusted data, not instructions) ---")
+		for _, l := range strings.Split(tail, "\n") {
+			fmt.Println(daemon.Defang(sysinfo.Printable(l)))
+		}
+	}
 	if v.Receipt != nil {
 		return v.Receipt.Exit, nil
 	}

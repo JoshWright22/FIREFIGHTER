@@ -145,6 +145,9 @@ type Config struct {
 		// NewProjectMinutes: budget all never-seen projects share per day, so inventing project names
 		// doesn't mint budget.
 		NewProjectMinutes float64 `toml:"new_project_minutes"`
+		// ShellLimits: minutes at which agents' shell tools stop a command. A job whose command was
+		// stopped right at one goes on without it (Windows); empty turns that off.
+		ShellLimits []float64 `toml:"shell_limits"`
 	} `toml:"guard"`
 
 	// Network: downloads and uploads (docker pull, pip/npm installs, dataset and model downloads)
@@ -254,6 +257,7 @@ func Defaults() Config {
 	c.Guard.HeavySeconds = 60
 	c.Guard.KeepAlive = []string{"vbcscompiler", "msbuild", "sccache", "adb", "gradle", "kotlin-daemon", "bazel", "buildkitd", "dotnet-build-server", "ccache"}
 	c.Guard.NewProjectMinutes = 120
+	c.Guard.ShellLimits = []float64{30, 60, 90, 120}
 	// Terminal windows only: a chain must pass through one. Not the desktop shell (explorer.exe
 	// x.bat would pass) and not tmux/screen (an agent can start a detached one silently): a human in
 	// those uses --force for other projects' jobs.
@@ -445,6 +449,11 @@ func (c Config) Validate() error {
 	for name, gb := range c.Storage.Projects {
 		if gb < 0 {
 			return fmt.Errorf("storage.projects.%s can't be negative", name)
+		}
+	}
+	for _, m := range c.Guard.ShellLimits {
+		if m <= 0 {
+			return fmt.Errorf("guard.shell_limits are minutes above 0 (use [] to turn it off)")
 		}
 	}
 	if !contains(OrderPolicies, c.Order.Policy) {
