@@ -578,7 +578,7 @@ func (d *Daemon) limits(now time.Time) []string {
 // both show #2 and an amend seemed to move one; Josh 11/22).
 func (d *Daemon) position(j *job, now time.Time) int {
 	n := 0
-	for _, t := range d.gateOrder(policy.Order(d.cfg, d.queued(), d.st.Accounts, d.capacity(), now, nil)) {
+	for _, t := range d.gateOrder(d.order(d.queued(), now, nil)) {
 		if t.GPU != j.GPU {
 			continue
 		}

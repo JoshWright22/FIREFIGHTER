@@ -109,7 +109,7 @@ func (d *Daemon) newAdmitCtx(now time.Time) *admitCtx {
 func (d *Daemon) waitingDecision(j *job, now time.Time) Decision {
 	ctx := d.newAdmitCtx(now)
 	if !ctx.updating && j.State == "waiting" {
-		waiting := policy.Order(d.cfg, d.queued(), d.st.Accounts, d.capacity(), now, nil)
+		waiting := d.order(d.queued(), now, nil)
 		for _, ticket := range d.gateOrder(waiting) {
 			decision := d.gate(d.jobs[ticket.ID], ctx)
 			if ticket.ID == j.ID {

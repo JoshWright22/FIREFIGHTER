@@ -95,7 +95,7 @@ func (d *Daemon) queued() []*policy.Ticket {
 }
 
 func (d *Daemon) waiting() []*policy.Ticket {
-	return policy.Order(d.cfg, d.queued(), d.st.Accounts, d.capacity(), time.Now(), d.rng)
+	return d.order(d.queued(), time.Now(), d.rng)
 }
 
 func (d *Daemon) admit(now time.Time) {
