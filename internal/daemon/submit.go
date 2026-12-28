@@ -208,6 +208,8 @@ func (d *Daemon) create(w http.ResponseWriter, r *http.Request) {
 	if q, ok := d.prevQueued[t.ID]; ok && !req.Running && q.Client == t.ClientPID && (q.ClientAt == 0 || q.ClientAt == clientAt) && q.Seen.Before(now) {
 		t.Created = q.Seen // back in line after a restart: same age, same place
 		delete(d.prevQueued, t.ID)
+	} else if !req.Running && !human {
+		d.comeBack(&t, now)
 	}
 	if t.NetAuto && !d.cfg.Network.AutoDetect {
 		t.Net = false // detected, not declared, and detection is off

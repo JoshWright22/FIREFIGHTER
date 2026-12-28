@@ -308,6 +308,9 @@ func (d *Daemon) act(w http.ResponseWriter, r *http.Request) {
 			j.reason = "cancelled"
 			d.killJob(j, now)
 		}
+		if caller == j.ClientPID {
+			d.noteLeft(j, now) // its own client, stopped by its shell or orphaned: not a cancel someone asked for
+		}
 		d.finish(id, -1, "cancelled", "")
 	default:
 		fail(w, 404, "unknown action "+verb)

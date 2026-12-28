@@ -123,6 +123,10 @@ and `firefighter config set` run from an agent's session follows the same rule.
   changes a waiting job's declarations in place: same id, same waiting `firefighter run`, same place
   in line. When a job's own declaration misses by a little, its wait line says what would start it
   ("would start now with --vram 8.8 (declared 9.0): firefighter amend <id> --vram 8.8").
+- **A job that comes back keeps its wait.** When a waiting job's client stops (an agent's shell hit
+  its time limit), the job leaves the line. Submitted again by an agent within 30 minutes (same
+  project, name and command), it counts the minutes it had already waited, once; the time away isn't
+  added. A job someone cancelled on purpose starts over.
 - **Start estimates follow the admission gate.** The schedule's time is shown when the job waits for
   a turn or for resources firefighter's running or granted jobs hold. First-run spacing and back-off
   set a minimum wait. Backfill holds follow the job at the head of the line. Unpredictable holds

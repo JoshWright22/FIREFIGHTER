@@ -110,6 +110,7 @@ type Daemon struct {
 	humanCPU       humanCPUState        // the human's own CPU use (not jobs, not agents), for the CPU reserve
 	harvestRefused onceSet              // harvester commands not approved, logged once each
 	prevQueued     map[string]OpenJob   // waiting jobs of the previous daemon (Seen = when queued), until re-registered
+	left           map[string]leftLine  // waits whose client stopped before the job started (comeback.go)
 	backoff        map[string]backoff   // job id -> evictions in a row: a requeued job waits longer each time
 	agentOf        map[int]agentSeen    // heavy processes an agent started, remembered past their parents' exit
 	gpuMax         int                  // most GPUs seen in one reading

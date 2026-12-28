@@ -389,6 +389,7 @@ func (d *Daemon) reap(now time.Time) {
 			// A runner the guard started died (12/20 19:29: a job lost 111 minutes in line that
 			// way): the job keeps its place and respawnLost starts its runner again.
 		case j.State == "waiting" && clientGone:
+			d.noteLeft(j, now)
 			d.finish(id, -1, "cancelled", "")
 		case j.State == "running" && j.adopted && jobGone:
 			outcome := "ended"
